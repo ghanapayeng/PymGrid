@@ -48,7 +48,7 @@ PostgreSQL uses user `pymgrid` and `POSTGRES_PASSWORD`. Keep the original
 `.env` with your volumes. Changing it alone does not rotate an initialized
 database password. Redis has no password. Use this stack only on a trusted
 development machine. All published ports bind to loopback. The MinIO image
-uses a pinned release from Corridor's public ECR mirror.
+is built locally from a pinned GitHub release with a SHA-256 check.
 
 Run `make down` to stop the stack while keeping the named data volumes.
 
