@@ -1,0 +1,15 @@
+cat > .gitignore <<'EOF'
+.env
+.env.*
+!.env.example
+node_modules/
+.next/
+dist/
+build/
+bin/
+*.log
+*.exe
+.vscode/
+.idea/
+.DS_Store
+EOF
