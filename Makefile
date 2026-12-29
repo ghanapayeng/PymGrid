@@ -29,3 +29,14 @@ smoke:
 
 down:
 	docker compose down
+
+.PHONY: local-db test-db
+
+local-db: build
+	@bash -ec 'read -rsp "Local PostgreSQL password: " PGPASSWORD; echo; export PGPASSWORD PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=pymgrid PGUSER=postgres; ./bin/controller migrate; ./bin/controller db-check'
+
+test-db: build
+	@set -eu; export PGHOST=127.0.0.1 PGPORT=5433 PGDATABASE=pymgrid PGUSER=pymgrid; \
+	PGPASSWORD=$$(docker compose exec -T postgres printenv POSTGRES_PASSWORD); export PGPASSWORD; \
+	./bin/controller migrate; ./bin/controller migrate; ./bin/controller db-check
+	docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U pymgrid -d pymgrid < tests/schema.sql
