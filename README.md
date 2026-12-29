@@ -80,9 +80,13 @@ Run `make smoke` to repeat the checks or `docker compose ps` to inspect status.
 | Service | Local address | Check |
 | --- | --- | --- |
 | PostgreSQL | 127.0.0.1:5433 | Authenticated SELECT 1 in database pymgrid |
-| Redis | 127.0.0.1:6379 | PING returns PONG |
+| Redis | 127.0.0.1:6380 | PING returns PONG |
 | MinIO | 127.0.0.1:9000 | HTTP readiness endpoint |
 | MinIO console | http://127.0.0.1:9001 | Sign in as pymgrid with MINIO_ROOT_PASSWORD |
+
+Redis uses port 6380 on the host and `redis:6379` inside Compose.
+If 6380 is busy, add `PYMGRID_REDIS_PORT=6381` to the existing `.env`
+and rerun `make up`. Keep the same setting for host-side Redis clients.
 
 PostgreSQL uses user `pymgrid` and `POSTGRES_PASSWORD`. Keep the original
 `.env` with your volumes. Changing it alone does not rotate an initialized
