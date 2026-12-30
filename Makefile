@@ -40,3 +40,26 @@ test-db: build
 	PGPASSWORD=$$(docker compose exec -T postgres printenv POSTGRES_PASSWORD); export PGPASSWORD; \
 	./bin/controller migrate; ./bin/controller migrate; ./bin/controller db-check
 	docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U pymgrid -d pymgrid < tests/schema.sql
+
+.PHONY: serve serve-local check-api
+
+.env.api-token:
+	@umask 077; set -eC; token=$$(openssl rand -hex 32); printf '%s\n' "$$token" > "$@"
+
+serve: build .env.api-token
+	@set -eu; export PGHOST=127.0.0.1 PGPORT=5433 PGDATABASE=pymgrid PGUSER=pymgrid; \
+	PGPASSWORD=$$(docker compose exec -T postgres printenv POSTGRES_PASSWORD); export PGPASSWORD; \
+	PYMGRID_API_TOKEN=$$(cat .env.api-token); export PYMGRID_API_TOKEN; \
+	exec ./bin/controller serve
+
+serve-local: build .env.api-token
+	@bash -ec 'read -rsp "Local PostgreSQL password: " PGPASSWORD; echo; export PGPASSWORD PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=pymgrid PGUSER=postgres; export PYMGRID_API_TOKEN="$$(cat .env.api-token)"; exec ./bin/controller serve'
+
+check-api:
+	@set -eu; base=http://127.0.0.1:8080; \
+	curl -fsS --max-time 5 "$$base/health"; \
+	curl -fsS --max-time 5 "$$base/ready"; \
+	code=$$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$$base/api/v1/status"); \
+	echo "Without token: HTTP $$code (expected 401)"; test "$$code" = 401; \
+	token=$$(cat .env.api-token); \
+	printf 'Authorization: Bearer %s\n' "$$token" | curl -fsS --max-time 5 -H @- "$$base/api/v1/status"

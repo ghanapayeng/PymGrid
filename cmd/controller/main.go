@@ -12,6 +12,13 @@ import (
 
 func main() {
 	args := os.Args[1:]
+	if len(args) == 1 && args[0] == "serve" {
+		if err := serve(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(args) == 1 && (args[0] == "migrate" || args[0] == "db-check") {
 		if err := runDB(args[0]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -20,7 +27,7 @@ func main() {
 		return
 	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		fmt.Fprintln(os.Stderr, "Database commands: controller migrate | controller db-check")
+		fmt.Fprintln(os.Stderr, "Commands: controller serve | controller migrate | controller db-check")
 	}
 	os.Exit(command.Run("controller", args, os.Stdout, os.Stderr))
 }

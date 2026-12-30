@@ -1,0 +1,80 @@
+// Package api serves the local PymGrid controller's read-only endpoints.
+package api
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+)
+
+type Counts struct {
+	Workers  int64 `json:"workers"`
+	Jobs     int64 `json:"jobs"`
+	Tasks    int64 `json:"tasks"`
+	Attempts int64 `json:"attempts"`
+}
+
+type Backend interface {
+	Ready(context.Context) error
+	Counts(context.Context) (Counts, error)
+}
+
+func New(db Backend, token string) (http.Handler, error) {
+	if len(token) < 32 || strings.ContainsAny(token, " \t\r\n") {
+		return nil, errors.New("set PYMGRID_API_TOKEN to a random token of at least 32 characters")
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		route := r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		reply := func(code int, body any) {
+			w.WriteHeader(code)
+			err := json.NewEncoder(w).Encode(body)
+			log.Printf("method=%s route=%s status=%d duration=%s write_error=%t", r.Method, route, code, time.Since(start), err != nil)
+		}
+		status := func(code int, value string) { reply(code, map[string]string{"status": value}) }
+		switch route {
+		case "/health", "/ready", "/api/v1/status":
+		default:
+			route = "unknown"
+			status(404, "not_found")
+			return
+		}
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			status(405, "method_not_allowed")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		switch route {
+		case "/health":
+			status(200, "ok")
+		case "/ready":
+			if db.Ready(ctx) != nil {
+				status(503, "not_ready")
+				return
+			}
+			status(200, "ready")
+		case "/api/v1/status":
+			headers := r.Header.Values("Authorization")
+			if len(headers) != 1 || subtle.ConstantTimeCompare([]byte(headers[0]), []byte("Bearer "+token)) != 1 {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="pymgrid"`)
+				status(401, "unauthorized")
+				return
+			}
+			counts, err := db.Counts(ctx)
+			if err != nil {
+				status(503, "unavailable")
+				return
+			}
+			reply(200, counts)
+		}
+	}), nil
+}

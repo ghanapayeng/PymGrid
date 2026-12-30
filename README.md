@@ -7,7 +7,7 @@ The report will show elapsed time, task assignments and retries.
 
 ![PymGrid architecture](mermaid-diagram.png)
 
-## Progress through Day 4
+## Progress through Day 5
 
 | Day | Scope |
 | --- | --- |
@@ -15,10 +15,40 @@ The report will show elapsed time, task assignments and retries.
 | 2 | Create Go entry points for the controller, worker and CLI |
 | 3 | Run PostgreSQL, Redis and MinIO locally with Docker Compose |
 | 4 | Connect the Go controller to PostgreSQL and migrate workers, jobs, tasks and attempts |
+| 5 | Add controller health, PostgreSQL readiness and authenticated status endpoints |
 
-Job submission,
-scheduling, worker recovery and image processing are planned.
+Job submission, scheduling, worker recovery and image processing are planned.
 [Follow the 20-day build log](https://github.com/ghanapayeng/ghanapayeng/blob/main/PymGrid.md).
+
+## Day 5 execution guide
+
+Run `make test` at the repository root. Choose one database for the
+controller. The two databases have independent data.
+
+| Database | Prepare | Start the controller |
+| --- | --- | --- |
+| Docker on port 5433 | `make up && make test-db` | `make serve` |
+| Ubuntu on port 5432 | `make local-db` | `make serve-local` |
+
+Leave the controller running. In another terminal at the repository root,
+run `make check-api`. This checks all three GET routes on
+`http://127.0.0.1:8080` and expects HTTP 401 for a missing token.
+
+| Route | Expected response |
+| --- | --- |
+| `/health` | HTTP 200 if the process is responding |
+| `/ready` | HTTP 200 if PostgreSQL and the Day 4 schema are available, otherwise 503 |
+| `/api/v1/status` | HTTP 200 with worker, job, task and attempt totals when authenticated |
+
+The controller needs a working database connection at startup. The Make
+targets generate a private, Git-ignored `.env.api-token` on first start.
+Use `Authorization: Bearer <token>` for the status endpoint. Keep the token
+private. To rotate it, stop the controller, remove only `.env.api-token`
+and restart. The server binds to loopback only. For a separate PostgreSQL
+role, configure the PG variables described below and set PYMGRID_API_TOKEN
+before running `./bin/controller serve` directly.
+
+Stop the controller with Ctrl+C. Use `make down` to stop the Docker stack.
 
 ## Connect to an existing local PostgreSQL database
 
@@ -102,4 +132,4 @@ The CLI submits a folder to the controller. The controller records jobs and
 attempts in PostgreSQL, queues tasks in Redis Streams and dispatches them
 to workers over gRPC. Workers read inputs and write results through MinIO.
 The controller verifies the outputs and reassigns unfinished tasks after
-a missed heartbeat. The controller health endpoint and authentication are next.
+a missed heartbeat. Worker registration and heartbeats are next.
