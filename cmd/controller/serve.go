@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -13,6 +13,8 @@ import (
 
 	"github.com/ghanapayeng/PymGrid/internal/api"
 	"github.com/ghanapayeng/PymGrid/internal/database"
+	"github.com/ghanapayeng/PymGrid/internal/registry"
+	"github.com/ghanapayeng/PymGrid/internal/rpc"
 )
 
 type postgres struct{ db *sql.DB }
@@ -46,21 +48,45 @@ func serve() error {
 	}
 	s := &http.Server{Addr: "127.0.0.1:8080", Handler: handler, ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
-	done := make(chan error, 1)
-	go func() { done <- s.ListenAndServe() }()
-	log.Printf("PymGrid controller http://%s", s.Addr)
-	select {
-	case err := <-done:
+	httpListener, err := net.Listen("tcp", s.Addr)
+	if err != nil {
 		return err
-	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := s.Shutdown(shutdown); err != nil {
+	}
+	defer httpListener.Close()
+	listener, err := net.Listen("tcp", "127.0.0.1:50051")
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	store := registry.Store{DB: db}
+	if err := store.Expire(ctx); err != nil {
+		return err
+	}
+	workers := rpc.NewServer(store, os.Getenv("PYMGRID_API_TOKEN"))
+	defer workers.Stop()
+	done := make(chan error, 2)
+	go func() { done <- workers.Serve(listener) }()
+	go func() { done <- s.Serve(httpListener) }()
+	log.Printf("PymGrid controller http://%s | worker gRPC %s", s.Addr, listener.Addr())
+	ticker := time.NewTicker(registry.Interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			sweep, cancel := context.WithTimeout(ctx, 3*time.Second)
+			err := store.Expire(sweep)
+			cancel()
+			if err != nil && ctx.Err() == nil {
+				log.Printf("worker expiry: %v", err)
+			}
+		case err := <-done:
+			s.Close()
 			return err
+		case <-ctx.Done():
+			workers.Stop()
+			shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return s.Shutdown(shutdown)
 		}
-		if err := <-done; !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
-		return nil
 	}
 }
