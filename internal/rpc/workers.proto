@@ -1,0 +1,11 @@
+syntax = "proto3";
+package pymgrid.v1;
+option go_package = "github.com/ghanapayeng/PymGrid/internal/rpc";
+
+service Workers {
+  rpc Register(RegisterRequest) returns (Registration);
+  rpc Heartbeat(Registration) returns (Ack);
+}
+message RegisterRequest { string name = 1; }
+message Registration { string worker_id = 1; }
+message Ack {}
