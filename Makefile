@@ -63,3 +63,15 @@ check-api:
 	echo "Without token: HTTP $$code (expected 401)"; test "$$code" = 401; \
 	token=$$(cat .env.api-token); \
 	printf 'Authorization: Bearer %s\n' "$$token" | curl -fsS --max-time 5 -H @- "$$base/api/v1/status"
+
+.PHONY: worker workers worker-status
+
+worker: build
+	@test -n "$(NAME)" || { echo "Usage: make worker NAME=worker-1"; exit 1; }
+	@export PYMGRID_API_TOKEN="$$(cat .env.api-token)"; exec ./bin/worker run "$(NAME)"
+
+workers: build
+	@bash scripts/workers.sh
+
+worker-status:
+	docker compose exec -T postgres psql -X -U pymgrid -d pymgrid -c 'SELECT name,id,status,last_heartbeat_at FROM workers ORDER BY name'

@@ -7,7 +7,7 @@ The report will show elapsed time, task assignments and retries.
 
 ![PymGrid architecture](mermaid-diagram.png)
 
-## Progress through Day 5
+## Progress through Day 6
 
 | Day | Scope |
 | --- | --- |
@@ -16,6 +16,7 @@ The report will show elapsed time, task assignments and retries.
 | 3 | Run PostgreSQL, Redis and MinIO locally with Docker Compose |
 | 4 | Connect the Go controller to PostgreSQL and migrate workers, jobs, tasks and attempts |
 | 5 | Add controller health, PostgreSQL readiness and authenticated status endpoints |
+| 6 | Register three local gRPC workers and detect missed heartbeats |
 
 Job submission, scheduling, worker recovery and image processing are planned.
 [Follow the 20-day build log](https://github.com/ghanapayeng/ghanapayeng/blob/main/PymGrid.md).
@@ -132,4 +133,29 @@ The CLI submits a folder to the controller. The controller records jobs and
 attempts in PostgreSQL, queues tasks in Redis Streams and dispatches them
 to workers over gRPC. Workers read inputs and write results through MinIO.
 The controller verifies the outputs and reassigns unfinished tasks after
-a missed heartbeat. Worker registration and heartbeats are next.
+a missed heartbeat. Capacity reporting and contribution limits are next.
+
+## Day 6 · Three workers on one laptop
+
+Run each command group in a separate terminal in the project root.
+Restart any Day 5 controller first. Go downloads gRPC dependencies on the first build.
+
+1. Start the Docker services and controller with `make up && make test-db && make serve`.
+2. Run `make workers` to launch three processes. Keep this terminal open.
+3. Run `make worker-status` twice, at least five seconds apart. Look for three
+   online rows with advancing timestamps. `make check-api` counts all registered
+   workers, including offline ones.
+
+Stop the group with Ctrl+C. After 20–25 seconds check `make worker-status`
+again. The controller marks workers offline after 15 seconds without a
+heartbeat, checking every five seconds. Restarting the group reuses each UUID.
+To stop just one, use three separate terminals instead of the group and run
+`make worker NAME=worker-1`, changing the number in each terminal. Avoid
+duplicate names because a name represents one persistent local identity.
+
+The controller listens on 127.0.0.1:50051 for gRPC and 127.0.0.1:8080 for HTTP.
+Workers retry transient errors every five seconds. They share the private
+Day 5 token and use plaintext loopback transport for this trusted laptop demo.
+Do not expose these ports to other machines. The generated Go bindings are
+included. To regenerate with protoc, protoc-gen-go and protoc-gen-go-grpc, run
+`protoc --go_out=paths=source_relative:. --go-grpc_out=paths=source_relative:. internal/rpc/workers.proto`.
