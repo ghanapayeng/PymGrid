@@ -35,6 +35,10 @@ func Handler(db *sql.DB) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 		q := r.URL.Query()
+		if r.Method == "POST" && q.Get("upload") == "1" {
+			upload(w, r)
+			return
+		}
 		fail := func(err error) { log.Println("pipeline:", err); w.WriteHeader(503) }
 		if r.Method == "GET" && q.Get("view") == "cluster" {
 			var data []byte

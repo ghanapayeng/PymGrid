@@ -21,7 +21,7 @@ func TestResize(t *testing.T) {
 			png.Encode(&in, src)
 		}
 		hash := sha256.Sum256(in.Bytes())
-		if err := resize(&in, &out, 2, 2); err != nil {
+		if err := resizeImage(&in, &out, 2, 2); err != nil {
 			t.Fatal(err)
 		}
 		if !bytes.Equal(out.Next(32), hash[:]) {

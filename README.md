@@ -1,5 +1,9 @@
 # PymGrid
 
+**[Download PymGrid Desktop](https://github.com/ghanapayeng/PymGrid/releases/latest)** · [Installation guide](docs/desktop.md) · [MIT license](LICENSE)
+
+Resize JPEG and PNG batches locally on Ubuntu, Windows and macOS. The portable app opens in your default browser. Save numbered PNGs as a ZIP, or submit to the local cluster described below. No Docker installation is required for local processing.
+
 PymGrid is a distributed image-processing prototype for one laptop. The first
 demo will split 100 images across three workers, stop one worker midway and
 check that every input has exactly one output with the requested dimensions.

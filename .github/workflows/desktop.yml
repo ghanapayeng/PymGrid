@@ -1,0 +1,114 @@
+name: PymGrid Desktop
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/desktop.yml
+      - docs/desktop-version
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            os: linux
+            arch: amd64
+            archive: Ubuntu-x64
+          - runner: ubuntu-latest
+            os: linux
+            arch: arm64
+            archive: Ubuntu-arm64
+          - runner: windows-latest
+            os: windows
+            arch: amd64
+            archive: Windows-x64
+          - runner: macos-latest
+            os: darwin
+            arch: arm64
+            archive: macOS-Apple-Silicon
+          - runner: macos-latest
+            os: darwin
+            arch: amd64
+            archive: macOS-Intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+      - name: Test local UI server and image batches
+        env:
+          PYMGRID_SOCKET_TEST: "1"
+        run: go test -count=1 ./cmd/desktop ./cmd/resize ./internal/pipeline
+      - name: Build portable download
+        shell: bash
+        env:
+          TARGET: ${{ matrix.os }}
+          ARCH: ${{ matrix.arch }}
+          BUNDLE: PymGrid-${{ matrix.archive }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist package
+          cp LICENSE docs/desktop.md package/
+          cp "$(go env GOROOT)/LICENSE" package/GO-LICENSE.txt
+          flags="-s -w"
+          case "$TARGET" in
+            darwin)
+              mkdir -p package/PymGrid.app/Contents/MacOS
+              cp docs/Info.plist package/PymGrid.app/Contents/
+              binary=package/PymGrid.app/Contents/MacOS/PymGrid ;;
+            windows)
+              binary=package/PymGrid.exe
+              flags="$flags -H=windowsgui" ;;
+            linux)
+              binary=package/PymGrid ;;
+          esac
+          CGO_ENABLED=0 GOOS="$TARGET" GOARCH="$ARCH" go build -trimpath -ldflags "$flags" -o "$binary" ./cmd/desktop
+          if [ "$TARGET" = darwin ]; then
+            codesign --force --sign - package/PymGrid.app
+            codesign --verify --deep --strict package/PymGrid.app
+          fi
+          if [ "$ARCH" = "$(go env GOARCH)" ] && [ "$TARGET" != windows ]; then
+            "$binary" --version
+          fi
+          case "$TARGET" in
+            linux) tar -C package -czf "dist/$BUNDLE.tar.gz" . ;;
+            darwin) (cd package && zip -qr "../dist/$BUNDLE.zip" .) ;;
+            windows) python -c "import shutil,os; shutil.make_archive('dist/'+os.environ['BUNDLE'],'zip','package')" ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: dist/*
+          if-no-files-found: error
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Validate archives and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(cat docs/desktop-version)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          (cd dist
+           test "$(ls -1 | wc -l)" -eq 5
+           for f in *.zip; do unzip -t "$f"; done
+           for f in *.tar.gz; do tar -tzf "$f"; done
+           sha256sum PymGrid-* > SHA256SUMS.txt
+           sha256sum -c SHA256SUMS.txt)
+          gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "PymGrid Desktop $tag" --notes-file docs/desktop.md
+          gh release view "$tag" --json url,assets,isDraft,isPrerelease --jq '{url,isDraft,isPrerelease,downloads:[.assets[] | {name,size,url}]}'
