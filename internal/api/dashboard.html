@@ -1,0 +1,59 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PymGrid · Cluster overview</title>
+<style>
+*{box-sizing:border-box}body{background:#080f17;color:#edf4ff;margin:auto;max-width:1210px;padding:0 4% 60px;font:15px/1.5 system-ui,sans-serif}
+header,section,form{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header{height:80px;border-bottom:1px solid #233140}strong{font-size:22px;letter-spacing:-1px}
+b,.online,.succeeded{color:#64ffb4}#state{margin-left:auto}small,label,#state,th{color:#a4b5c8}h1{letter-spacing:-1.4px;font-size:clamp(28px,4vw,42px);margin:32px 0 14px}
+h2{font-size:18px;margin:30px 0 12px}article,.table,form{border:1px solid #263849;border-radius:15px;background:#101c28}
+article{flex:1 1 200px;padding:19px}article strong{display:block;font-size:30px}article small{display:block;margin:6px 0}
+form{padding:23px}input,button,select{border-radius:8px;border:1px solid #364c60;background:#0b141d;color:inherit;padding:12px;font:inherit}
+input{flex:1;min-width:160px}button{background:#64ffb4;color:#052317;cursor:pointer;font-weight:650}#lock{padding:6px 12px;background:transparent;color:#cedaea}
+.table{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:15px;border-bottom:1px solid #243342}th{font-weight:500}
+code{color:#c4d9ec}progress{accent-color:#64ffb4;width:85px;margin-right:10px}.failed,.offline{color:#ff948b}.running,.queued{color:#ffd280}
+[hidden]{display:none!important}#workers{background:radial-gradient(#243849 1px,transparent 1px) 0 0/14px 14px;padding:14px 0}
+</style>
+<header><svg width="33" height="34" viewBox="0 0 32 32" aria-hidden="true"><path fill="#65ffb5" d="M16 0 23 4 16 8 9 4ZM8 13 15 17 8 21 1 17ZM24 13 31 17 24 21 17 17Z"/><path fill="#32ca92" d="M9 5 15.5 9V17L9 13ZM1 18 7.5 22V30L1 26ZM17 18 23.5 22V30L17 26Z"/><path fill="#16996d" d="M23 5 16.5 9V17L23 13ZM15 18 8.5 22V30L15 26ZM31 18 24.5 22V30L31 26Z"/></svg><strong>PymGrid</strong><span id="state" role="status">Disconnected</span><button hidden id="lock">Disconnect</button></header>
+<h1>Cluster overview</h1>
+<form id="login"><label for="token">Local API token</label><input required id="token" type="password" autocomplete="off" placeholder="Paste the token from .env.api-token"><button>Connect</button></form>
+<main hidden><section id="stats"></section><h2>Worker assignments</h2><section id="workers"></section>
+<h2>Recent jobs</h2><div class="table"><table><thead><tr><th>Job ID</th><th>Status</th><th>Output</th><th>Completed</th><th>Queued</th><th>Failed</th><th>Retries</th><th>Elapsed</th></tr></thead><tbody></tbody></table></div>
+<p><small>Latest 20 jobs · Refreshes every 2 seconds · Select a job ID to copy it</small></p></main>
+<script>
+const $=s=>document.querySelector(s), state=$('#state')
+let token='',version=0
+function el(tag,text,cls=''){const n=document.createElement(tag);n.textContent=text;n.className=cls;return n}
+function draw({workers,jobs}){
+ const live=workers.filter(w=>w.status==='online'),sum=k=>live.reduce((n,w)=>n+(w[k]||0),0)
+ const stats=[['Online workers',live.length+' / '+workers.length],['CPU offered',sum('cores')+' cores'],['Memory offered',(sum('mib')/1024).toFixed(2)+' GiB'],['Active tasks',live.filter(w=>w.task).length]]
+ $('#stats').replaceChildren(...stats.map(([label,value])=>{let a=el('article','');a.append(el('small',label),el('strong',value));return a}))
+ $('#workers').replaceChildren(...workers.map(w=>{const a=el('article','')
+ a.append(el('b','● '+w.status,w.status),el('h2',w.name),el('small',(w.cores??'—')+' cores · '+(w.mib??'—')+' MiB · '+(w.age??'—')+'s since heartbeat'),el('code',w.task?w.task.slice(0,8)+' · attempt '+w.attempt:'No assignment'));return a}))
+ if(!workers.length)$('#workers').append(el('small','Waiting for workers'))
+ const tbody=$('tbody');tbody.replaceChildren()
+ for(const j of jobs){
+ const row=tbody.insertRow(),id=el('code',j.id.slice(0,8));id.title=j.id;id.tabIndex=0;id.role='button'
+ id.onclick=async()=>{try{await navigator.clipboard.writeText(j.id);state.textContent='Copied job ID'}catch{id.textContent=j.id}}
+ id.onkeydown=e=>{if(e.key==='Enter')id.click()}
+ row.insertCell().append(id);row.insertCell().append(el('span',j.status,j.status));row.insertCell().textContent=j.width+' × '+j.height
+ const bar=el('progress','');bar.max=j.total;bar.value=j.done;row.insertCell().append(bar,j.done+' / '+j.total)
+ for(const v of [j.queued,j.failed,j.retries,j.elapsed+'s'])row.insertCell().textContent=v
+ }
+ if(!jobs.length)tbody.insertRow().insertCell().textContent='No jobs submitted'
+}
+function disconnect(){version++;token='';$('main').hidden=true;$('#login').hidden=false;$('#lock').hidden=true;state.textContent='Disconnected'}
+async function poll(v){
+ if(v!==version)return
+ try{
+ const r=await fetch('/api/v1/pipeline?view=cluster',{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(6000)})
+ if(v!==version)return
+ if(r.status===401){disconnect();state.textContent='Token rejected';return}
+ if(!r.ok)throw Error()
+ const data=await r.json();if(v!==version)return
+ draw(data);$('main').hidden=false;$('#login').hidden=true;$('#lock').hidden=false;state.textContent='● Live · '+new Date().toLocaleTimeString()
+ }catch{if(v===version)state.textContent='Data stale · reconnecting'}
+ if(v===version)setTimeout(()=>poll(v),2000)
+}
+$('#lock').onclick=disconnect
+$('#login').onsubmit=e=>{e.preventDefault();token=$('#token').value.trim();$('#token').value='';poll(++version)}
+</script></html>

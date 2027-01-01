@@ -4,6 +4,7 @@ package api
 import (
 	"context"
 	"crypto/subtle"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"github.com/ghanapayeng/PymGrid/internal/jobs"
@@ -14,6 +15,9 @@ import (
 	"strings"
 	"time"
 )
+
+//go:embed dashboard.html
+var dashboard []byte
 
 type Counts struct {
 	Workers  int64 `json:"workers"`
@@ -43,6 +47,12 @@ func New(db Backend, token string, handlers ...http.Handler) (http.Handler, erro
 			log.Printf("method=%s route=%s status=%d duration=%s write_error=%t", r.Method, route, code, time.Since(start), err != nil)
 		}
 		status := func(code int, value string) { reply(code, map[string]string{"status": value}) }
+		if route == "/dashboard" && r.Method == "GET" && len(handlers) > 0 {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'")
+			w.Write(dashboard)
+			return
+		}
 		switch route {
 		case "/health", "/ready", "/api/v1/status", "/api/v1/jobs", pipeline.Path:
 		default:

@@ -7,7 +7,7 @@ The report will show elapsed time, task assignments and retries.
 
 ![PymGrid architecture](mermaid-diagram.png)
 
-## Implementation through Day 15
+## Implementation through Day 20
 
 | Day | Scope |
 | --- | --- |
@@ -26,6 +26,11 @@ The report will show elapsed time, task assignments and retries.
 | 13 | Report live progress, assignments, retries and elapsed time |
 | 14 | Expire lost attempts and reassign unfinished work |
 | 15 | Test duplicate, late and missing results |
+| 16 | Stop a worker during a 100-image batch |
+| 17 | Automate recovery and record per-attempt history |
+| 18 | Repeat from a clean PostgreSQL setup |
+| 19 | Monitor live workers and jobs at /dashboard |
+| 20 | [Measured results and open issues](docs/recovery.md) |
 
 
 [Follow the 20-day build log](https://github.com/ghanapayeng/ghanapayeng/blob/main/PymGrid.md).
@@ -249,3 +254,14 @@ disabled. Use `make start-controller` for processing. Run `make test` for Go
 checks. The CI workflow also uses a disposable Compose database for
 `tests/recovery.sql` and `tests/pipeline.sh`. The latter simulates worker loss,
 runs a live replacement worker, replays obsolete results and audits MinIO.
+
+## Days 16–20 · Recovery and dashboard
+
+[Reproduction guide, measured results and limitations](docs/recovery.md)
+
+With `make start-controller` running, open http://127.0.0.1:8080/dashboard.
+Enter the local token from `.env.api-token` on that page. Keep it private.
+The browser keeps it in memory until disconnect or refresh. Start workers with
+`make workers`. The view polls every two seconds for current capacity, heartbeat
+age, active attempts and the latest 20 jobs. Select a job ID to copy it for
+`./bin/pymgrid verify JOB_UUID`. The dashboard is read-only.

@@ -36,6 +36,15 @@ func Handler(db *sql.DB) http.HandlerFunc {
 		defer cancel()
 		q := r.URL.Query()
 		fail := func(err error) { log.Println("pipeline:", err); w.WriteHeader(503) }
+		if r.Method == "GET" && q.Get("view") == "cluster" {
+			var data []byte
+			if err := db.QueryRowContext(ctx, overviewSQL).Scan(&data); err != nil {
+				fail(err)
+				return
+			}
+			w.Write(data)
+			return
+		}
 		if id := q.Get("job"); r.Method == "GET" && UUID.MatchString(id) {
 			if q.Get("verify") == "1" {
 				n, err := audit(ctx, db, id)

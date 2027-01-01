@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/ghanapayeng/PymGrid/internal/jobs"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -92,6 +93,30 @@ func TestJobs(t *testing.T) {
 		h.ServeHTTP(w, req)
 		if w.Code != tc.code || (tc.code == 201 && !strings.Contains(w.Body.String(), `"tasks":2`)) || (tc.code != 201 && f.calls != 0) {
 			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestDashboard(t *testing.T) {
+	token := strings.Repeat("z", 32)
+	h, err := New(&fake{}, token, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("live")) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path, auth, want string
+		code             int
+	}{
+		{"/dashboard", "", "Cluster overview", 200},
+		{"/api/v1/pipeline?view=cluster", "", "unauthorized", 401},
+		{"/api/v1/pipeline?view=cluster", "Bearer " + token, "live", 200},
+	} {
+		req := httptest.NewRequest("GET", tc.path, nil)
+		req.Header.Set("Authorization", tc.auth)
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, req)
+		if res.Code != tc.code || !strings.Contains(res.Body.String(), tc.want) || strings.Contains(res.Body.String(), token) {
+			t.Fatal(tc.path, res.Code)
 		}
 	}
 }
