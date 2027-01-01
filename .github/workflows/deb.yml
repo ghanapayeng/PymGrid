@@ -1,0 +1,62 @@
+name: Ubuntu installers
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/deb.sh','.github/workflows/deb.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            cpu: x64
+          - runner: ubuntu-24.04-arm
+            cpu: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Download and verify portable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file=PymGrid-Ubuntu-${{ matrix.cpu }}.tar.gz
+          gh release download "$(cat docs/desktop-version)" -p "$file" -p SHA256SUMS.txt
+          grep -F "  $file" SHA256SUMS.txt | sha256sum -c -
+          mkdir portable
+          tar -xzf "$file" -C portable
+      - name: Build, install, test and remove
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y desktop-file-utils xvfb xauth
+          bash desktop/deb.sh portable
+          sudo apt-get install -y ./dist/*.deb
+          desktop-file-validate /usr/share/applications/pymgrid.desktop
+          xvfb-run -a pymgrid --self-test
+          sudo apt-get remove -y pymgrid
+          test ! -e /usr/bin/pymgrid
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ matrix.cpu }}
+          path: dist/*.deb
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Add Debian packages to the existing desktop release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(cat docs/desktop-version)
+          (cd dist && sha256sum *.deb > SHA256SUMS-deb.txt)
+          gh release upload "$tag" dist/*.deb dist/SHA256SUMS-deb.txt
+          gh release view "$tag" --json assets --jq '.assets[].url'

@@ -1,5 +1,9 @@
 # PymGrid
 
+**Ubuntu installer** · [Intel/AMD 64-bit](https://github.com/ghanapayeng/PymGrid/releases/download/v0.2.0/pymgrid_0.2.0_amd64.deb) · [ARM64](https://github.com/ghanapayeng/PymGrid/releases/download/v0.2.0/pymgrid_0.2.0_arm64.deb)
+
+From the download directory run `sudo apt install ./pymgrid_0.2.0_$(dpkg --print-architecture).deb`. Launch with `pymgrid` or the Applications menu. Remove with `sudo apt remove pymgrid`.
+
 **[Download PymGrid Desktop](https://github.com/ghanapayeng/PymGrid/releases/latest)** · [Installation guide](docs/desktop.md) · [MIT license](LICENSE)
 
 Resize JPEG and PNG batches locally on Ubuntu, Windows and macOS. The native desktop app opens its own window and bundles its runtime. No browser or local web server is required. Save numbered PNGs as a ZIP, or submit to the local cluster described below. No Docker installation is required for local processing.
