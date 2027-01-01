@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/ghanapayeng/PymGrid/internal/capacity"
+	"github.com/ghanapayeng/PymGrid/internal/pipeline"
 	"log"
 	"os"
 	"os/signal"
@@ -40,6 +41,7 @@ func maintain(ctx context.Context, c rpc.WorkersClient, name string, interval ti
 	if err != nil {
 		return err
 	}
+	var working string
 	var registration *rpc.Registration
 	for ctx.Err() == nil {
 		available, err := capacity.Measure()
@@ -51,6 +53,10 @@ func maintain(ctx context.Context, c rpc.WorkersClient, name string, interval ti
 		if registration == nil {
 			registration, err = c.Register(call, &rpc.RegisterRequest{Name: name})
 			if err == nil {
+				if working == "" && os.Getenv("PYMGRID_PIPELINE") == "1" {
+					working = registration.GetWorkerId()
+					go pipeline.Work(ctx, os.Getenv("PYMGRID_API_TOKEN"), working)
+				}
 				log.Printf("%s registered id=%s", name, registration.GetWorkerId())
 			}
 		} else {

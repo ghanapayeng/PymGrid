@@ -40,7 +40,7 @@ func supported(path string) bool {
 	return false
 }
 func (r Request) Valid() bool {
-	if r.Width < 1 || r.Height < 1 || r.Width > 16384 || r.Height > 16384 || len(r.Inputs) == 0 || len(r.Inputs) > 10000 {
+	if r.Width < 1 || r.Height < 1 || r.Width > 16384 || r.Height > 16384 || int64(r.Width)*int64(r.Height) > 40000000 || len(r.Inputs) == 0 || len(r.Inputs) > 10000 {
 		return false
 	}
 	seen := map[string]bool{}

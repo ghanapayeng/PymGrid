@@ -7,7 +7,7 @@ The report will show elapsed time, task assignments and retries.
 
 ![PymGrid architecture](mermaid-diagram.png)
 
-## Progress through Day 8
+## Implementation through Day 15
 
 | Day | Scope |
 | --- | --- |
@@ -19,8 +19,15 @@ The report will show elapsed time, task assignments and retries.
 | 6 | Register three local gRPC workers and detect missed heartbeats |
 | 7 | Report CPU and memory on each heartbeat and cap each worker’s contribution |
 | 8 | Submit a local image folder and queue one task per image |
+| 9 | Schedule by capacity into per-worker Redis Streams |
+| 10 | Dispatch to registered workers and track active attempts |
+| 11 | Run a PNG or JPEG resize in a restricted Docker container |
+| 12 | Store PNG outputs in MinIO and check digests, dimensions and task IDs |
+| 13 | Report live progress, assignments, retries and elapsed time |
+| 14 | Expire lost attempts and reassign unfinished work |
+| 15 | Test duplicate, late and missing results |
 
-Scheduling, worker recovery and image processing are planned.
+
 [Follow the 20-day build log](https://github.com/ghanapayeng/ghanapayeng/blob/main/PymGrid.md).
 
 ## Day 5 execution guide
@@ -40,7 +47,7 @@ run `make check-api`. This checks all three GET routes on
 | Route | Expected response |
 | --- | --- |
 | `/health` | HTTP 200 if the process is responding |
-| `/ready` | HTTP 200 if PostgreSQL and the Day 4 schema are available, otherwise 503 |
+| `/ready` | HTTP 200 if PostgreSQL and the pipeline schema are available, otherwise 503 |
 | `/api/v1/status` | HTTP 200 with worker, job, task and attempt totals when authenticated |
 
 The controller needs a working database connection at startup. The Make
@@ -64,7 +71,7 @@ make local-db
 
 This builds the controller, prompts privately for the local postgres user's
 password and connects to the existing pymgrid database at 127.0.0.1:5432.
-It applies migration 001 and checks the four tables. The password lasts only
+It applies migrations 001 and 002 and checks the four tables. The password lasts only
 for the command. The Docker .env is separate. Use this administrative login
 only for local setup.
 
@@ -142,7 +149,7 @@ a missed heartbeat. The controller stores each worker’s capped offer in Postgr
 Run each command group in a separate terminal in the project root.
 Restart any Day 5 controller first. Go downloads gRPC dependencies on the first build.
 
-1. Start the Docker services and controller with `make up && make test-db && make serve`.
+1. Start the Docker services and controller with `make start-controller`.
 2. Run `make workers` to launch three processes. Keep this terminal open.
 3. Run `make worker-status` twice, at least five seconds apart. Look for three
    online rows with advancing timestamps. `make check-api` counts all registered
@@ -180,7 +187,7 @@ produce blank capacity fields. Expired workers lose their offers.
 
 These limits cap advertised capacity only. CPU counts do not measure idle
 time. Workers on one laptop share physical resources, so choose limits that
-fit the host in aggregate. Task execution and OS resource isolation are future work.
+fit the host in aggregate. Each resize container also has a fixed 1 CPU and 512 MiB limit.
 
 ## Day 8 · Submit an image folder
 
@@ -200,6 +207,45 @@ retrying a timeout. Workers can be offline during submission.
 
 The CLI ignores symlinks, unrelated extensions and .pymgrid directories.
 A corrupt supported image rejects the batch. Limits are 10,000 images,
-2 MiB of manifest JSON, 40 megapixels per input and 16,384 pixels per side.
+2 MiB of manifest JSON, 40 megapixels per input or output and 16,384 pixels per side.
 Target dimensions default to 800 × 600. Inputs stay on this laptop.
-Scheduling, resizing and object storage follow in later milestones.
+
+## Days 9–15 · Run the image pipeline
+
+Use Linux, Docker Compose, Go 1.23+ and curl with AWS SigV4 support. The
+controller and workers share the checkout and Docker daemon. Stop older
+controller and worker processes first. **Existing queued jobs will run**
+when eligible workers connect. Keep their staged inputs in place.
+
+1. Run `make start-controller` and leave it running. This builds the scratch
+   image, starts PostgreSQL, Redis and MinIO, migrates the schema and enables dispatch.
+2. Run `make workers` in another terminal. For individual processes use
+   `make worker NAME=worker-1` with different names.
+3. Run `make job-status` to find an existing ID or submit a new folder as above.
+4. Replace JOB_UUID with the full ID and run `./bin/pymgrid status --watch JOB_UUID`.
+5. After success run `./bin/pymgrid verify JOB_UUID`. This lists MinIO objects,
+   checks one key per task and reads each PNG to check input ID metadata and dimensions.
+   The console at http://127.0.0.1:9001 uses the local MinIO credentials.
+   Outputs use `pymgrid-results/<job UUID>/<task UUID>.png`.
+
+The controller calls redis-cli inside Compose. PostgreSQL leases one task
+per online worker with at least 1 core and 512 MiB. Each stream retains
+the latest attempt ID. Polls check this ID against PostgreSQL, so stale
+messages cannot claim a new assignment. Failed work gets up to three
+attempts total. A 15-second heartbeat gap or a two-minute lease timeout
+expires the attempt. The CLI reports elapsed time since submission.
+
+The Go resizer reads stdin, uses nearest-neighbour scaling and emits a
+source digest plus a PNG. It runs without networking, capabilities or
+host mounts. Output dimensions are limited to 40 megapixels. The controller
+validates the source digest and PNG before storing it and checking readback.
+Completion is serialized during storage. A storage or database interruption
+can leave an uncommitted object. Retries reuse the same key. This is a
+trusted single-host prototype. The authenticated API and Docker access
+are intended for local use. A verification request has a 30-second budget.
+
+The legacy `make serve` and `make serve-local` targets leave the pipeline
+disabled. Use `make start-controller` for processing. Run `make test` for Go
+checks. The CI workflow also uses a disposable Compose database for
+`tests/recovery.sql` and `tests/pipeline.sh`. The latter simulates worker loss,
+runs a live replacement worker, replays obsolete results and audits MinIO.

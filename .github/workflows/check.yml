@@ -5,7 +5,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -15,6 +15,12 @@ jobs:
       - run: make test
       - run: make up
       - run: make test-db
+      - run: docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U pymgrid -d pymgrid < tests/recovery.sql
+      - run: make resize-image && bash tests/pipeline.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recovery-history
+          path: attempts-*.txt
       - if: always()
         run: make down
 

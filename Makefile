@@ -66,6 +66,7 @@ check-api:
 
 .PHONY: worker workers worker-status
 
+worker workers: export PYMGRID_PIPELINE=1
 worker: build
 	@test -n "$(NAME)" || { echo "Usage: make worker NAME=worker-1"; exit 1; }
 	@export PYMGRID_API_TOKEN="$$(cat .env.api-token)"; exec ./bin/worker run "$(NAME)"
@@ -77,10 +78,12 @@ worker-status:
 	docker compose exec -T postgres psql -X -U pymgrid -d pymgrid -c 'SELECT name,id,status,cpu_cores,memory_bytes/1048576 AS memory_mib,last_heartbeat_at FROM workers ORDER BY name'
 
 .PHONY: start-controller
-start-controller: init build .env.api-token
-	docker compose up -d --wait --wait-timeout 120 postgres
+start-controller: init build resize-image .env.api-token
+	docker compose up -d --wait --wait-timeout 120 postgres redis minio
+	curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:9000/minio/health/ready
 	@set -eu; export PGHOST=127.0.0.1 PGPORT=5433 PGDATABASE=pymgrid PGUSER=pymgrid; \
 	PGPASSWORD=$$(docker compose exec -T postgres printenv POSTGRES_PASSWORD); export PGPASSWORD; \
+	MINIO_ROOT_PASSWORD=$$(docker compose exec -T minio printenv MINIO_ROOT_PASSWORD); export MINIO_ROOT_PASSWORD PYMGRID_PIPELINE=1; \
 	./bin/controller migrate; ./bin/controller db-check; \
 	PYMGRID_API_TOKEN=$$(cat .env.api-token); export PYMGRID_API_TOKEN; \
 	exec ./bin/controller serve
@@ -88,3 +91,9 @@ start-controller: init build .env.api-token
 .PHONY: job-status
 job-status:
 	docker compose exec -T postgres psql -X -U pymgrid -d pymgrid -c 'SELECT j.id,j.status,j.target_width,j.target_height,count(t.id) AS tasks FROM jobs j LEFT JOIN tasks t ON t.job_id=j.id GROUP BY j.id ORDER BY j.created_at DESC LIMIT 10'
+
+.PHONY: resize-image
+resize-image:
+	mkdir -p bin/sandbox
+	CGO_ENABLED=0 GOOS=linux go build -o bin/sandbox/resize ./cmd/resize
+	docker build -f docker/resize.Dockerfile -t pymgrid-resize:local bin/sandbox

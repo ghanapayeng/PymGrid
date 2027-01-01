@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/ghanapayeng/PymGrid/internal/jobs"
+	"github.com/ghanapayeng/PymGrid/internal/pipeline"
 	"io"
 	"log"
 	"net/http"
@@ -27,7 +28,7 @@ type Backend interface {
 	Counts(context.Context) (Counts, error)
 }
 
-func New(db Backend, token string) (http.Handler, error) {
+func New(db Backend, token string, handlers ...http.Handler) (http.Handler, error) {
 	if len(token) < 32 || strings.ContainsAny(token, " \t\r\n") {
 		return nil, errors.New("set PYMGRID_API_TOKEN to a random token of at least 32 characters")
 	}
@@ -43,7 +44,7 @@ func New(db Backend, token string) (http.Handler, error) {
 		}
 		status := func(code int, value string) { reply(code, map[string]string{"status": value}) }
 		switch route {
-		case "/health", "/ready", "/api/v1/status", "/api/v1/jobs":
+		case "/health", "/ready", "/api/v1/status", "/api/v1/jobs", pipeline.Path:
 		default:
 			route = "unknown"
 			status(404, "not_found")
@@ -53,7 +54,7 @@ func New(db Backend, token string) (http.Handler, error) {
 		if route == "/api/v1/jobs" {
 			method = "POST"
 		}
-		if r.Method != method {
+		if r.Method != method && !(route == pipeline.Path && r.Method == "POST") {
 			w.Header().Set("Allow", method)
 			status(405, "method_not_allowed")
 			return
@@ -69,11 +70,19 @@ func New(db Backend, token string) (http.Handler, error) {
 				return
 			}
 			status(200, "ready")
-		case "/api/v1/status", "/api/v1/jobs":
+		case "/api/v1/status", "/api/v1/jobs", pipeline.Path:
 			headers := r.Header.Values("Authorization")
 			if len(headers) != 1 || subtle.ConstantTimeCompare([]byte(headers[0]), []byte("Bearer "+token)) != 1 {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="pymgrid"`)
 				status(401, "unauthorized")
+				return
+			}
+			if route == pipeline.Path {
+				if len(handlers) == 0 {
+					status(404, "disabled")
+					return
+				}
+				handlers[0].ServeHTTP(w, r)
 				return
 			}
 			if route == "/api/v1/jobs" {

@@ -14,6 +14,9 @@ import (
 //go:embed 001_initial.sql
 var initial string
 
+//go:embed 002_pipeline.sql
+var pipeline string
+
 // Open uses libpq environment variables. Default to the laptop's local server.
 func Open(ctx context.Context) (*sql.DB, error) {
 	dsn := ""
@@ -49,9 +52,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer conn.Close()
-	if _, err = conn.ExecContext(ctx, initial); err != nil {
+	if _, err = conn.ExecContext(ctx, initial+"\n"+pipeline); err != nil {
 		conn.ExecContext(context.Background(), "ROLLBACK")
-		return fmt.Errorf("migration 001: %w", err)
+		return fmt.Errorf("migration: %w", err)
 	}
 	return nil
 }
@@ -59,7 +62,7 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 func Check(ctx context.Context, db *sql.DB) (string, error) {
 	var name, user string
 	err := db.QueryRowContext(ctx, `SELECT current_database(),current_user
- FROM public.pymgrid_migrations WHERE version=1
+ FROM public.pymgrid_migrations WHERE version=2
  AND to_regclass('public.workers') IS NOT NULL
  AND to_regclass('public.jobs') IS NOT NULL
  AND to_regclass('public.tasks') IS NOT NULL
@@ -67,5 +70,5 @@ func Check(ctx context.Context, db *sql.DB) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("check schema (run controller migrate): %w", err)
 	}
-	return fmt.Sprintf("Connected to %s as %s. Day 4 schema verified.", name, user), nil
+	return fmt.Sprintf("Connected to %s as %s. Pipeline schema verified.", name, user), nil
 }

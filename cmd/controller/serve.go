@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"github.com/ghanapayeng/PymGrid/internal/jobs"
+	"github.com/ghanapayeng/PymGrid/internal/pipeline"
 	"log"
 	"net"
 	"net/http"
@@ -43,12 +44,20 @@ func serve() error {
 		return err
 	}
 	defer db.Close()
-	handler, err := api.New(postgres{db}, os.Getenv("PYMGRID_API_TOKEN"))
+	enabled := os.Getenv("PYMGRID_PIPELINE") == "1"
+	var handlers []http.Handler
+	if enabled {
+		if err := pipeline.EnsureBucket(ctx); err != nil {
+			return err
+		}
+		handlers = append(handlers, pipeline.Handler(db))
+	}
+	handler, err := api.New(postgres{db}, os.Getenv("PYMGRID_API_TOKEN"), handlers...)
 	if err != nil {
 		return err
 	}
 	s := &http.Server{Addr: "127.0.0.1:8080", Handler: handler, ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
+		ReadTimeout: 40 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	httpListener, err := net.Listen("tcp", s.Addr)
 	if err != nil {
 		return err
@@ -69,6 +78,9 @@ func serve() error {
 	go func() { done <- workers.Serve(listener) }()
 	go func() { done <- s.Serve(httpListener) }()
 	log.Printf("PymGrid controller http://%s | worker gRPC %s", s.Addr, listener.Addr())
+	if enabled {
+		go pipeline.Run(ctx, db)
+	}
 	ticker := time.NewTicker(registry.Interval)
 	defer ticker.Stop()
 	for {
