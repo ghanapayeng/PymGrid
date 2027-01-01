@@ -1,0 +1,157 @@
+// PymGrid cloud intake runs independently of the private Docker controller.
+package main
+
+import (
+ "bytes"
+ "context"
+ "crypto/sha256"
+ "database/sql"
+ "encoding/json"
+ "fmt"
+ "image"
+ _ "image/jpeg"
+ _ "image/png"
+ "io"
+ "log"
+ "net/http"
+ "os"
+ "os/exec"
+ "regexp"
+ "strings"
+ "time"
+
+ _ "github.com/lib/pq"
+)
+
+var env = os.Getenv
+var uuid = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+var client = &http.Client{Timeout: 8*time.Second, CheckRedirect: func(*http.Request,[]*http.Request) error {return http.ErrUseLastResponse}}
+var db *sql.DB
+
+func has(keys ...string) bool {
+ for _,k:=range keys {if env(k)=="" {return false}}
+ return true
+}
+func config() map[string]bool {
+ return map[string]bool{
+  "auth":has("SUPABASE_URL","SUPABASE_PUBLISHABLE_KEY"),
+  "postgres":db!=nil,
+  "queue":has("UPSTASH_REDIS_REST_URL","UPSTASH_REDIS_REST_TOKEN"),
+  "objects":has("R2_ACCOUNT_ID","R2_BUCKET","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY"),
+ }
+}
+func owner(r *http.Request) string {
+ h:=r.Header.Get("Authorization")
+ if !strings.HasPrefix(h,"Bearer ") || len(h)<16 || len(r.Header.Values("Authorization"))!=1 {return ""}
+ req,err:=http.NewRequestWithContext(r.Context(),"GET",strings.TrimRight(env("SUPABASE_URL"),"/")+"/auth/v1/user",nil)
+ if err!=nil || req.URL.Scheme!="https" {return ""}
+ req.Header.Set("apikey",env("SUPABASE_PUBLISHABLE_KEY"))
+ req.Header.Set("Authorization",h)
+ res,err:=client.Do(req)
+ if err!=nil{return ""}
+ defer res.Body.Close()
+ var user struct{ID string; Anonymous bool `json:"is_anonymous"`}
+ if res.StatusCode!=200 || json.NewDecoder(res.Body).Decode(&user)!=nil || user.Anonymous || !uuid.MatchString(user.ID){return ""}
+ return user.ID
+}
+func enqueue(ctx context.Context,user,id string) error {
+ data,_:=json.Marshal([]string{"XADD","pymgrid:"+user,"MAXLEN","~","1000","*","job",id})
+ req,e:=http.NewRequestWithContext(ctx,"POST",env("UPSTASH_REDIS_REST_URL"),bytes.NewReader(data))
+ if e!=nil || req.URL.Scheme!="https" {return fmt.Errorf("invalid queue URL")}
+ req.Header.Set("Authorization","Bearer "+env("UPSTASH_REDIS_REST_TOKEN"))
+ req.Header.Set("Content-Type","application/json")
+ res,e:=client.Do(req)
+ if e!=nil{return e}
+ defer res.Body.Close()
+ var reply struct{Result string}
+ if res.StatusCode!=200 || json.NewDecoder(res.Body).Decode(&reply)!=nil || reply.Result=="" {return fmt.Errorf("stream unavailable")}
+ return nil
+}
+func object(ctx context.Context,key string,data []byte,out io.Writer) error {
+ url:="https://"+env("R2_ACCOUNT_ID")+".r2.cloudflarestorage.com/"+env("R2_BUCKET")+"/"+key
+ args:=[]string{"-q","--fail","--silent","--max-time","12","--aws-sigv4","aws:amz:auto:s3","--config","-"}
+ if data!=nil {
+  f,e:=os.CreateTemp("","input-")
+  if e!=nil{return e}
+  defer os.Remove(f.Name())
+  _,e=f.Write(data)
+  if f.Close()!=nil || e!=nil{return fmt.Errorf("stage failed")}
+  args=append(args,"-T",f.Name(),"-H",fmt.Sprintf("x-amz-content-sha256: %x",sha256.Sum256(data)))
+ }
+ cmd:=exec.CommandContext(ctx,"curl",append(args,url)...)
+ cmd.Stdin=strings.NewReader(fmt.Sprintf("user = %q\n",env("R2_ACCESS_KEY_ID")+":"+env("R2_SECRET_ACCESS_KEY")))
+ cmd.Stdout=out
+ return cmd.Run()
+}
+
+const schema=`CREATE TABLE IF NOT EXISTS pymgrid_cloud_jobs(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),owner_id uuid NOT NULL,
+ state text NOT NULL DEFAULT 'staging',created_at timestamptz DEFAULT now())`
+
+func api(w http.ResponseWriter,r *http.Request){
+ w.Header().Set("Cache-Control","no-store")
+ w.Header().Set("Content-Type","application/json")
+ reply:=json.NewEncoder(w)
+ c:=config()
+ if r.URL.Path=="/health"{reply.Encode(map[string]any{"service":"pymgrid","configured":c});return}
+ if !c["auth"]{http.Error(w,"Authentication is not configured",503);return}
+ user:=owner(r)
+ if user==""{w.WriteHeader(401);return}
+ if r.URL.Path=="/v1/me"{reply.Encode(map[string]string{"id":user});return}
+ for _,ok:=range c{if !ok{w.WriteHeader(503);return}}
+ ctx,cancel:=context.WithTimeout(r.Context(),25*time.Second)
+ defer cancel()
+ if _,e:=db.ExecContext(ctx,schema);e!=nil{w.WriteHeader(503);return}
+ if r.URL.Path=="/v1/jobs" && r.Method=="GET"{
+  var data []byte
+  err:=db.QueryRowContext(ctx,`SELECT coalesce(json_agg(j),'[]') FROM (SELECT id,state,created_at FROM pymgrid_cloud_jobs WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100) j`,user).Scan(&data)
+  if err!=nil{w.WriteHeader(503);return}
+  w.Write(data)
+  return
+ }
+ if r.URL.Path=="/v1/jobs" && r.Method=="POST"{
+  data,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,8<<20))
+  if e!=nil{w.WriteHeader(413);return}
+  cfg,_,e:=image.DecodeConfig(bytes.NewReader(data))
+  if e!=nil || cfg.Width>16384 || cfg.Height>16384 || int64(cfg.Width)*int64(cfg.Height)>40000000{w.WriteHeader(422);return}
+  var id string
+  if db.QueryRowContext(ctx,"INSERT INTO pymgrid_cloud_jobs(owner_id) VALUES ($1) RETURNING id",user).Scan(&id)!=nil{w.WriteHeader(503);return}
+  err:=object(ctx,user+"/"+id,data,io.Discard)
+  if err==nil{err=enqueue(ctx,user,id)}
+  state:="queued"
+  if err!=nil{state="failed"}
+  _,e=db.ExecContext(ctx,"UPDATE pymgrid_cloud_jobs SET state=$1 WHERE owner_id=$2 AND id=$3",state,user,id)
+  if err!=nil || e!=nil{w.WriteHeader(503);return}
+  w.WriteHeader(201)
+  reply.Encode(map[string]string{"job_id":id,"state":state})
+  return
+ }
+ id:=strings.TrimPrefix(r.URL.Path,"/v1/inputs/")
+ if r.Method=="GET" && uuid.MatchString(id){
+  var b bytes.Buffer
+  if object(ctx,user+"/"+id,nil,&b)!=nil{w.WriteHeader(404);return}
+  w.Header().Set("Content-Type","application/octet-stream")
+  w.Write(b.Bytes())
+  return
+ }
+ w.WriteHeader(404)
+}
+func routes()http.Handler{
+ m:=http.NewServeMux()
+ m.HandleFunc("GET /{$}",func(w http.ResponseWriter,r *http.Request){http.ServeFile(w,r,"website/index.html")})
+ m.HandleFunc("GET /health",api)
+ m.HandleFunc("/v1/",api)
+ return m
+}
+func main(){
+ if dsn:=env("DATABASE_URL");dsn!=""{
+  var e error
+  db,e=sql.Open("postgres",dsn)
+  if e!=nil{log.Fatal("database configuration error")}
+  db.SetMaxOpenConns(4)
+ }
+ port:=env("PORT")
+ if port==""{port="10000"}
+ s:=http.Server{Addr:":"+port,Handler:routes(),ReadHeaderTimeout:5*time.Second,ReadTimeout:30*time.Second,WriteTimeout:45*time.Second}
+ log.Fatal(s.ListenAndServe())
+}
