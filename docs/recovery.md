@@ -1,5 +1,27 @@
 # Recovery experiment
 
+## Docker recovery results · 1 January 2027
+
+Two independent GitHub Actions runners each completed two 100-image jobs.
+Each trial started three workers and killed one holding an active assignment
+after at least 40 successful tasks. All four jobs completed with **100 verified
+objects, one expired attempt, one successful retry and zero failed tasks**.
+The audit checked unique task keys, input IDs and 160 × 120 PNG dimensions.
+
+| Workflow | Trial | Job elapsed | Live / interrupted / survivor outputs | Attempt history |
+| --- | ---: | ---: | --- | --- |
+| [13](https://github.com/ghanapayeng/PymGrid/actions/runs/53147596253) | 1 | 135.321 s | 43 / 14 / 43 | [Artifact](https://github.com/ghanapayeng/PymGrid/actions/runs/53147596253/artifacts/18404649855) |
+| 13 | 2 | 136.229 s | 43 / 13 / 44 | Same archive |
+| [14](https://github.com/ghanapayeng/PymGrid/actions/runs/53147755426) | 1 | 152.279 s | 42 / 14 / 44 | [Artifact](https://github.com/ghanapayeng/PymGrid/actions/runs/53147755426/artifacts/18404174503) |
+| 14 | 2 | 107.222 s | 44 / 14 / 42 | Same archive |
+
+Elapsed time is the PostgreSQL job finish time minus creation time. It includes
+scheduling, container launches, recovery and object readback. It excludes
+setup and the separate final audit. Each runner used a fresh Compose stack
+with three local worker processes, Redis Streams, PostgreSQL and MinIO.
+The trials used identical synthetic input sets. Artifact links are subject to
+GitHub retention limits.
+
 ## Results from two clean local runs
 
 Both runs produced 100 distinct PNGs for 100 distinct inputs. Each run
