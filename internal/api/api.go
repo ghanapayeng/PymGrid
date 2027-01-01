@@ -1,4 +1,4 @@
-// Package api serves the local PymGrid controller's read-only endpoints.
+// Package api serves the local PymGrid controller's HTTP endpoints.
 package api
 
 import (
@@ -6,6 +6,8 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"github.com/ghanapayeng/PymGrid/internal/jobs"
+	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -20,6 +22,7 @@ type Counts struct {
 }
 
 type Backend interface {
+	Submit(context.Context, jobs.Request) (jobs.Result, error)
 	Ready(context.Context) error
 	Counts(context.Context) (Counts, error)
 }
@@ -40,14 +43,18 @@ func New(db Backend, token string) (http.Handler, error) {
 		}
 		status := func(code int, value string) { reply(code, map[string]string{"status": value}) }
 		switch route {
-		case "/health", "/ready", "/api/v1/status":
+		case "/health", "/ready", "/api/v1/status", "/api/v1/jobs":
 		default:
 			route = "unknown"
 			status(404, "not_found")
 			return
 		}
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", "GET")
+		method := "GET"
+		if route == "/api/v1/jobs" {
+			method = "POST"
+		}
+		if r.Method != method {
+			w.Header().Set("Allow", method)
 			status(405, "method_not_allowed")
 			return
 		}
@@ -62,11 +69,27 @@ func New(db Backend, token string) (http.Handler, error) {
 				return
 			}
 			status(200, "ready")
-		case "/api/v1/status":
+		case "/api/v1/status", "/api/v1/jobs":
 			headers := r.Header.Values("Authorization")
 			if len(headers) != 1 || subtle.ConstantTimeCompare([]byte(headers[0]), []byte("Bearer "+token)) != 1 {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="pymgrid"`)
 				status(401, "unauthorized")
+				return
+			}
+			if route == "/api/v1/jobs" {
+				var job jobs.Request
+				dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, jobs.MaxBody))
+				dec.DisallowUnknownFields()
+				if dec.Decode(&job) != nil || dec.Decode(new(any)) != io.EOF || !job.Valid() {
+					status(400, "invalid_job")
+					return
+				}
+				result, err := db.Submit(ctx, job)
+				if err != nil {
+					status(503, "unavailable")
+					return
+				}
+				reply(201, result)
 				return
 			}
 			counts, err := db.Counts(ctx)

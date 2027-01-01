@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"github.com/ghanapayeng/PymGrid/internal/jobs"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -62,6 +63,35 @@ func TestRejectMissingToken(t *testing.T) {
 	for _, token := range []string{"", "short", strings.Repeat(" ", 64)} {
 		if _, err := New(&fake{}, token); err == nil {
 			t.Fatal("accepted invalid token")
+		}
+	}
+}
+
+func (f *fake) Submit(ctx context.Context, r jobs.Request) (jobs.Result, error) {
+	f.calls++
+	return jobs.Result{ID: "test", Tasks: len(r.Inputs)}, f.err
+}
+
+func TestJobs(t *testing.T) {
+	token := strings.Repeat("a", 32)
+	good := `{"width":800,"height":600,"inputs":["batch-1/a.jpg","batch-1/b.png"]}`
+	for _, tc := range []struct {
+		auth, body string
+		code       int
+	}{
+		{"", good, 401}, {token, good, 201}, {token, good + "{}", 400}, {token, strings.Replace(good, "b.png", "a.jpg", 1), 400}, {token, strings.Replace(good, "b.png", "../b.png", 1), 400}, {token, strings.Replace(good, "800", "0", 1), 400},
+	} {
+		f := &fake{}
+		h, err := New(f, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("POST", "/api/v1/jobs", strings.NewReader(tc.body))
+		req.Header.Set("Authorization", "Bearer "+tc.auth)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != tc.code || (tc.code == 201 && !strings.Contains(w.Body.String(), `"tasks":2`)) || (tc.code != 201 && f.calls != 0) {
+			t.Fatal(w.Code, w.Body.String())
 		}
 	}
 }

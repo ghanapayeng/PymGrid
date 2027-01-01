@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"github.com/ghanapayeng/PymGrid/internal/jobs"
 	"log"
 	"net"
 	"net/http"
@@ -89,4 +90,8 @@ func serve() error {
 			return s.Shutdown(shutdown)
 		}
 	}
+}
+
+func (p postgres) Submit(ctx context.Context, r jobs.Request) (jobs.Result, error) {
+	return jobs.Create(ctx, p.db, r)
 }

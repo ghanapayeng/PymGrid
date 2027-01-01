@@ -7,7 +7,7 @@ The report will show elapsed time, task assignments and retries.
 
 ![PymGrid architecture](mermaid-diagram.png)
 
-## Progress through Day 6
+## Progress through Day 8
 
 | Day | Scope |
 | --- | --- |
@@ -17,8 +17,10 @@ The report will show elapsed time, task assignments and retries.
 | 4 | Connect the Go controller to PostgreSQL and migrate workers, jobs, tasks and attempts |
 | 5 | Add controller health, PostgreSQL readiness and authenticated status endpoints |
 | 6 | Register three local gRPC workers and detect missed heartbeats |
+| 7 | Report CPU and memory on each heartbeat and cap each worker’s contribution |
+| 8 | Submit a local image folder and queue one task per image |
 
-Job submission, scheduling, worker recovery and image processing are planned.
+Scheduling, worker recovery and image processing are planned.
 [Follow the 20-day build log](https://github.com/ghanapayeng/ghanapayeng/blob/main/PymGrid.md).
 
 ## Day 5 execution guide
@@ -133,7 +135,7 @@ The CLI submits a folder to the controller. The controller records jobs and
 attempts in PostgreSQL, queues tasks in Redis Streams and dispatches them
 to workers over gRPC. Workers read inputs and write results through MinIO.
 The controller verifies the outputs and reassigns unfinished tasks after
-a missed heartbeat. Capacity reporting and contribution limits are next.
+a missed heartbeat. The controller stores each worker’s capped offer in PostgreSQL.
 
 ## Day 6 · Three workers on one laptop
 
@@ -159,3 +161,45 @@ Day 5 token and use plaintext loopback transport for this trusted laptop demo.
 Do not expose these ports to other machines. The generated Go bindings are
 included. To regenerate with protoc, protoc-gen-go and protoc-gen-go-grpc, run
 `protoc --go_out=paths=source_relative:. --go-grpc_out=paths=source_relative:. internal/rpc/workers.proto`.
+
+## Day 7 · Worker capacity
+
+Run `make start-controller` to start Docker PostgreSQL, migrate and launch the controller. Leave it running. In a second terminal run `make workers`, then in a third run
+`make worker-status` to see CPU cores and MiB per worker. Each Linux worker
+defaults to **1 logical CPU and 512 MiB**. To change the limits at startup, use
+
+```bash
+PYMGRID_MAX_CORES=2 PYMGRID_MAX_MEMORY_MIB=256 make worker NAME=worker-1
+```
+
+Both settings accept positive integers. On registration and every five seconds,
+the worker sends logical CPU availability (bounded by GOMAXPROCS), Linux
+MemAvailable and both limits in gRPC metadata. The controller stores the
+smaller value for each resource. Missing reports and zero available memory
+produce blank capacity fields. Expired workers lose their offers.
+
+These limits cap advertised capacity only. CPU counts do not measure idle
+time. Workers on one laptop share physical resources, so choose limits that
+fit the host in aggregate. Task execution and OS resource isolation are future work.
+
+## Day 8 · Submit an image folder
+
+From the repository root, restart the controller with `make start-controller`.
+In another terminal, run the following with your own image directory.
+
+```bash
+./bin/pymgrid submit --width 800 --height 600 "$HOME/Pictures"
+make job-status
+```
+
+The CLI recursively copies JPEG and PNG files into the ignored directory
+`.pymgrid/inputs`. Keep these copies until the job finishes. Submissions use
+`PYMGRID_API_TOKEN` or the local `.env.api-token` and send a manifest to
+`POST /api/v1/jobs`. Each submission creates a new job. Check job status before
+retrying a timeout. Workers can be offline during submission.
+
+The CLI ignores symlinks, unrelated extensions and .pymgrid directories.
+A corrupt supported image rejects the batch. Limits are 10,000 images,
+2 MiB of manifest JSON, 40 megapixels per input and 16,384 pixels per side.
+Target dimensions default to 800 × 600. Inputs stay on this laptop.
+Scheduling, resizing and object storage follow in later milestones.

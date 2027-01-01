@@ -74,4 +74,17 @@ workers: build
 	@bash scripts/workers.sh
 
 worker-status:
-	docker compose exec -T postgres psql -X -U pymgrid -d pymgrid -c 'SELECT name,id,status,last_heartbeat_at FROM workers ORDER BY name'
+	docker compose exec -T postgres psql -X -U pymgrid -d pymgrid -c 'SELECT name,id,status,cpu_cores,memory_bytes/1048576 AS memory_mib,last_heartbeat_at FROM workers ORDER BY name'
+
+.PHONY: start-controller
+start-controller: init build .env.api-token
+	docker compose up -d --wait --wait-timeout 120 postgres
+	@set -eu; export PGHOST=127.0.0.1 PGPORT=5433 PGDATABASE=pymgrid PGUSER=pymgrid; \
+	PGPASSWORD=$$(docker compose exec -T postgres printenv POSTGRES_PASSWORD); export PGPASSWORD; \
+	./bin/controller migrate; ./bin/controller db-check; \
+	PYMGRID_API_TOKEN=$$(cat .env.api-token); export PYMGRID_API_TOKEN; \
+	exec ./bin/controller serve
+
+.PHONY: job-status
+job-status:
+	docker compose exec -T postgres psql -X -U pymgrid -d pymgrid -c 'SELECT j.id,j.status,j.target_width,j.target_height,count(t.id) AS tasks FROM jobs j LEFT JOIN tasks t ON t.job_id=j.id GROUP BY j.id ORDER BY j.created_at DESC LIMIT 10'

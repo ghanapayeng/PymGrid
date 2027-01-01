@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/ghanapayeng/PymGrid/internal/capacity"
 	"log"
 	"os"
 	"os/signal"
@@ -35,10 +36,18 @@ func run(name string) error {
 }
 
 func maintain(ctx context.Context, c rpc.WorkersClient, name string, interval time.Duration) error {
+	limits, err := capacity.Limits()
+	if err != nil {
+		return err
+	}
 	var registration *rpc.Registration
 	for ctx.Err() == nil {
+		available, err := capacity.Measure()
+		if err != nil {
+			return err
+		}
 		call, cancel := context.WithTimeout(ctx, 3*time.Second)
-		var err error
+		call = metadata.AppendToOutgoingContext(call, capacity.Header, available.Report(limits))
 		if registration == nil {
 			registration, err = c.Register(call, &rpc.RegisterRequest{Name: name})
 			if err == nil {

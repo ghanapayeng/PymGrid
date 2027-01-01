@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"errors"
+	"github.com/ghanapayeng/PymGrid/internal/capacity"
 	"regexp"
 	"time"
 
@@ -15,8 +16,8 @@ import (
 )
 
 type Registry interface {
-	Register(context.Context, string) (string, error)
-	Heartbeat(context.Context, string) error
+	Register(context.Context, string, capacity.Offer) (string, error)
+	Heartbeat(context.Context, string, capacity.Offer) error
 }
 type service struct {
 	UnimplementedWorkersServer
@@ -45,7 +46,11 @@ func (s service) Register(ctx context.Context, r *RegisterRequest) (*Registratio
 	if !namePattern.MatchString(r.GetName()) {
 		return nil, status.Error(codes.InvalidArgument, "invalid worker name")
 	}
-	id, err := s.store.Register(ctx, r.Name)
+	offer, err := capacity.Parse(metadata.ValueFromIncomingContext(ctx, capacity.Header))
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	id, err := s.store.Register(ctx, r.Name, offer)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Error(codes.FailedPrecondition, "worker draining")
 	}
@@ -58,7 +63,11 @@ func (s service) Heartbeat(ctx context.Context, r *Registration) (*Ack, error) {
 	if !idPattern.MatchString(r.GetWorkerId()) {
 		return nil, status.Error(codes.InvalidArgument, "invalid worker id")
 	}
-	err := s.store.Heartbeat(ctx, r.WorkerId)
+	offer, err := capacity.Parse(metadata.ValueFromIncomingContext(ctx, capacity.Header))
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	err = s.store.Heartbeat(ctx, r.WorkerId, offer)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Error(codes.NotFound, "register again")
 	}

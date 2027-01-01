@@ -3,6 +3,7 @@ package rpc
 import (
 	"context"
 	"database/sql"
+	"github.com/ghanapayeng/PymGrid/internal/capacity"
 	"net"
 	"strings"
 	"testing"
@@ -20,8 +21,8 @@ type memory struct{}
 
 const uuid = "aaaa1111-1234-1234-1234-123456789012"
 
-func (memory) Register(context.Context, string) (string, error) { return uuid, nil }
-func (memory) Heartbeat(_ context.Context, id string) error {
+func (memory) Register(context.Context, string, capacity.Offer) (string, error) { return uuid, nil }
+func (memory) Heartbeat(_ context.Context, id string, _ capacity.Offer) error {
 	if id != uuid {
 		return sql.ErrNoRows
 	}
@@ -48,6 +49,10 @@ func TestWorkerRPC(t *testing.T) {
 	}
 	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
 	if _, err := client.Register(ctx, &RegisterRequest{}); status.Code(err) != codes.InvalidArgument {
+		t.Fatal(err)
+	}
+	bad := metadata.AppendToOutgoingContext(ctx, capacity.Header, "1,2,-1,4")
+	if _, err := client.Register(bad, req); status.Code(err) != codes.InvalidArgument {
 		t.Fatal(err)
 	}
 	r, err := client.Register(ctx, req)
