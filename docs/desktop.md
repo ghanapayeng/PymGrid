@@ -1,43 +1,57 @@
-# PymGrid Desktop
+# PymGrid Desktop 0.2.0
 
-Batch resize JPEG and PNG images in your default browser. The app runs a local
-Go server and up to three processing workers on your own computer. Local
-processing requires no account, Docker, Go installation or external service.
+A standalone desktop window with a live cluster dashboard, three local
+processing slots on supported CPUs, and native file and save dialogs.
+The runtime is included. Local processing works offline without a browser,
+Docker, Java installation, or an account.
 
-## Start the app
+## Install
 
-- **Ubuntu** — Choose x64 for most Intel/AMD PCs or arm64 for ARM systems.
-  Extract the tar.gz archive, open a terminal in the extracted folder and run
-  `./PymGrid`. Requires a graphical session with xdg-open.
-- **Windows** — Extract the x64 ZIP and double-click `PymGrid.exe`.
-- **macOS** — Choose Apple Silicon for M-series chips or Intel for older Macs.
-  Extract the ZIP and open `PymGrid.app`.
+Download one archive from [Releases](https://github.com/ghanapayeng/PymGrid/releases/latest)
+and extract it completely. Keep the runtime and application folders together.
+The SHA256SUMS.txt asset lists checksums.
 
-These are portable builds. Windows has no publisher signature. The Mac bundles
-are ad-hoc signed and have no Apple notarization. Your operating system may
-block the first launch. Check SHA256SUMS.txt against the downloaded file.
-If your system requires a trusted publisher, build from source using Go
-from the repository root with `go run ./cmd/desktop`.
+- **Ubuntu** — Select x64 for Intel/AMD or arm64 for ARM. Extract the tar.gz
+  and run `./PymGrid/bin/PymGrid` in the extracted folder. A graphical desktop is required.
+- **Windows x64** — Extract the ZIP and open `PymGrid\PymGrid.exe`.
+- **macOS** — Choose Apple Silicon for M-series Macs or Intel for older Macs.
+  Unzip and open `PymGrid.app`.
 
-## Resize images
+Windows builds have no publisher signature and the macOS apps are ad-hoc
+signed without Apple notarization. Your OS may warn or block launch.
+The previous browser launcher is no longer used.
 
-1. Select or drop up to 100 JPEG or PNG files. The whole request must fit
-   within 256 MiB, with up to 40 megapixels per input.
-2. Choose width and height. Each side is limited to 8192 pixels, with a
-   maximum output of 16 megapixels. Images stretch to the requested size.
-3. Click **Resize images**, then **Save ZIP**. Numbered PNGs follow the
-   input list. Originals stay in place. Large images can use substantial RAM.
-4. Click **Quit app** to stop the local server before closing the browser tab.
-   The private session URL is for this computer only. Relaunch for a new one.
+## Process files
 
-## Optional cluster submission
+Choose **Submit job**, select up to 100 JPEG or PNG images and enter output
+dimensions. The app stretches each image to fit. Local input is limited to
+40 megapixels per file and output to 16 megapixels per file. Choose a new ZIP
+filename. Numbered PNGs follow the selection order. Storage lists this
+session's archives. Closing the application ends the session.
 
-Start the matching PymGrid controller and workers on the same machine
-using the [repository setup](https://github.com/ghanapayeng/PymGrid#days-915--run-the-image-pipeline).
-Choose **Local PymGrid cluster**, enter the controller token from
-`.env.api-token` and submit. The dashboard shows the job and the cluster
-stores its PNGs in MinIO. Staged inputs remain in the controller workspace,
-including any successful uploads from an interrupted submission.
+## Connect a cluster
 
-The full Docker cluster is a separate Linux setup. The portable downloads
-include the local image application and cluster client.
+The optional Linux controller and workers are separate. Start the matching
+repository version with `make start-controller` and `make workers` on the same
+machine. Select **Connect** and paste the token from `.env.api-token`.
+Credentials stay in process memory. Choose **Submit job** and check the
+cluster option to use the controller. Staged files remain in its workspace.
+Cluster results are stored in MinIO. The desktop client polls localhost every
+2.5 seconds. It displays the latest 20 cluster jobs, worker assignments,
+heartbeat ages and retry counts. Controller latency includes helper startup.
+
+Drag the topology to rotate, scroll to zoom and click workers for details.
+The visualization uses a projected diagram. Local slots indicate capacity,
+not networked machines. Scheduler and monitoring views are read-only.
+PymGrid Play opens an independently installed Moonlight client. Pairing
+and streaming require an owner-approved Sunshine host and use Moonlight.
+
+## Build from source
+
+Use a matching JDK 21 with jpackage, Go 1.23 or later and Python 3.12.
+Linux packaging tests require xvfb-run and xauth. See the desktop workflow
+for platform arguments. Example for Ubuntu x64 from a fresh checkout:
+
+```sh
+python3 desktop/package.py linux amd64 PymGrid-Ubuntu-x64
+```

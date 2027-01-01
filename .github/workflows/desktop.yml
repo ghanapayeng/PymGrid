@@ -18,7 +18,7 @@ jobs:
             os: linux
             arch: amd64
             archive: Ubuntu-x64
-          - runner: ubuntu-latest
+          - runner: ubuntu-24.04-arm
             os: linux
             arch: arm64
             archive: Ubuntu-arm64
@@ -41,46 +41,21 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: stable
-      - name: Test local UI server and image batches
-        env:
-          PYMGRID_SOCKET_TEST: "1"
-        run: go test -count=1 ./cmd/desktop ./cmd/resize ./internal/pipeline
-      - name: Build portable download
-        shell: bash
-        env:
-          TARGET: ${{ matrix.os }}
-          ARCH: ${{ matrix.arch }}
-          BUNDLE: PymGrid-${{ matrix.archive }}
-        run: |
-          set -euo pipefail
-          mkdir -p dist package
-          cp LICENSE docs/desktop.md package/
-          cp "$(go env GOROOT)/LICENSE" package/GO-LICENSE.txt
-          flags="-s -w"
-          case "$TARGET" in
-            darwin)
-              mkdir -p package/PymGrid.app/Contents/MacOS
-              cp docs/Info.plist package/PymGrid.app/Contents/
-              binary=package/PymGrid.app/Contents/MacOS/PymGrid ;;
-            windows)
-              binary=package/PymGrid.exe
-              flags="$flags -H=windowsgui" ;;
-            linux)
-              binary=package/PymGrid ;;
-          esac
-          CGO_ENABLED=0 GOOS="$TARGET" GOARCH="$ARCH" go build -trimpath -ldflags "$flags" -o "$binary" ./cmd/desktop
-          if [ "$TARGET" = darwin ]; then
-            codesign --force --sign - package/PymGrid.app
-            codesign --verify --deep --strict package/PymGrid.app
-          fi
-          if [ "$ARCH" = "$(go env GOARCH)" ] && [ "$TARGET" != windows ]; then
-            "$binary" --version
-          fi
-          case "$TARGET" in
-            linux) tar -C package -czf "dist/$BUNDLE.tar.gz" . ;;
-            darwin) (cd package && zip -qr "../dist/$BUNDLE.zip" .) ;;
-            windows) python -c "import shutil,os; shutil.make_archive('dist/'+os.environ['BUNDLE'],'zip','package')" ;;
-          esac
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          architecture: ${{ matrix.arch == 'amd64' && 'x64' || 'aarch64' }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare display for native UI checks
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y xvfb xauth
+      - name: Test controller client
+        run: go test -count=1 ./cmd/bridge ./cmd/resize ./internal/pipeline
+      - name: Build and test native app
+        run: python desktop/package.py ${{ matrix.os }} ${{ matrix.arch }} PymGrid-${{ matrix.archive }}
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.archive }}
