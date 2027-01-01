@@ -64,6 +64,8 @@ func run(in io.Reader, out io.Writer, args []string) error {
 	}
 	token := r.Text()
 	switch args[0] {
+	case "check":
+		fmt.Fprintln(out, "ready")
 	case "snapshot":
 		var s snapshot
 		if err := call(token, "pipeline?view=cluster", nil, &s); err != nil {

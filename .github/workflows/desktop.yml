@@ -1,4 +1,4 @@
-name: PymGrid Desktop
+name: PymGrid Desktop Release
 on:
   push:
     branches: [main]

@@ -233,7 +233,12 @@ public class PymGrid extends JFrame {
             draw();
         }));
     }
-    public static void main(String[] args){
+    public static void main(String[] args) throws Exception{
+        if(args.length==1 && args[0].equals("--self-test")){
+            if(!bridge("test",List.of(),"check").equals("ready"))throw new IOException("Bridge unavailable");
+            Smoke.main(new String[0]);
+            return;
+        }
         SwingUtilities.invokeLater(()->{
             UIManager.put("Button.select",active);
     
