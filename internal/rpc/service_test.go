@@ -3,7 +3,6 @@ package rpc
 import (
 	"context"
 	"database/sql"
-	"github.com/ghanapayeng/PymGrid/internal/capacity"
 	"net"
 	"strings"
 	"testing"
@@ -15,6 +14,8 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+
+	"github.com/ghanapayeng/PymGrid/internal/capacity"
 )
 
 type memory struct{}
@@ -22,6 +23,7 @@ type memory struct{}
 const uuid = "aaaa1111-1234-1234-1234-123456789012"
 
 func (memory) Register(context.Context, string, capacity.Offer) (string, error) { return uuid, nil }
+
 func (memory) Heartbeat(_ context.Context, id string, _ capacity.Offer) error {
 	if id != uuid {
 		return sql.ErrNoRows

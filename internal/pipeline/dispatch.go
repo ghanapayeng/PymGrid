@@ -34,7 +34,8 @@ func lookup(ctx context.Context, db *sql.DB, wid, aid string) (Assignment, error
 func redis(ctx context.Context, args ...string) (string, error) {
 	c, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(c, "docker", append([]string{"compose", "exec", "-T", "redis", "redis-cli", "-e", "--raw"}, args...)...)
+	prefix := []string{"compose", "exec", "-T", "redis", "redis-cli", "-e", "--raw"}
+	cmd := exec.CommandContext(c, "docker", append(prefix, args...)...)
 	b, err := cmd.Output()
 	return strings.TrimSpace(string(b)), err
 }
@@ -55,16 +56,17 @@ func tick(ctx context.Context, db *sql.DB) error {
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var w, a string
-		if err = rows.Scan(&w, &a); err != nil {
+		var worker, attempt string
+		if err = rows.Scan(&worker, &attempt); err != nil {
 			return err
 		}
-		if _, err = redis(ctx, "EVAL", publish, "1", "pymgrid:worker:"+w, a); err != nil {
+		if _, err = redis(ctx, "EVAL", publish, "1", "pymgrid:worker:"+worker, attempt); err != nil {
 			return fmt.Errorf("publish: %w", err)
 		}
 	}
 	return rows.Err()
 }
+
 func Run(ctx context.Context, db *sql.DB) {
 	for ctx.Err() == nil {
 		if err := tick(ctx, db); err != nil {

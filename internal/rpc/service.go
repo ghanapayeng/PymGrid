@@ -5,7 +5,6 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"errors"
-	"github.com/ghanapayeng/PymGrid/internal/capacity"
 	"regexp"
 	"time"
 
@@ -13,12 +12,15 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"github.com/ghanapayeng/PymGrid/internal/capacity"
 )
 
 type Registry interface {
 	Register(context.Context, string, capacity.Offer) (string, error)
 	Heartbeat(context.Context, string, capacity.Offer) error
 }
+
 type service struct {
 	UnimplementedWorkersServer
 	store Registry
@@ -59,6 +61,7 @@ func (s service) Register(ctx context.Context, r *RegisterRequest) (*Registratio
 	}
 	return &Registration{WorkerId: id}, nil
 }
+
 func (s service) Heartbeat(ctx context.Context, r *Registration) (*Ack, error) {
 	if !idPattern.MatchString(r.GetWorkerId()) {
 		return nil, status.Error(codes.InvalidArgument, "invalid worker id")

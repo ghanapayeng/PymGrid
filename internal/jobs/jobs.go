@@ -27,6 +27,7 @@ type Request struct {
 	Height int      `json:"height"`
 	Inputs []string `json:"inputs"`
 }
+
 type Result struct {
 	ID    string `json:"job_id"`
 	Tasks int    `json:"tasks"`
@@ -39,8 +40,9 @@ func supported(path string) bool {
 	}
 	return false
 }
+
 func (r Request) Valid() bool {
-	if r.Width < 1 || r.Height < 1 || r.Width > 16384 || r.Height > 16384 || int64(r.Width)*int64(r.Height) > 40000000 || len(r.Inputs) == 0 || len(r.Inputs) > 10000 {
+	if r.Width < 1 || r.Height < 1 || r.Width > 16384 || r.Height > 16384 || int64(r.Width)*int64(r.Height) > 40_000_000 || len(r.Inputs) == 0 || len(r.Inputs) > 10000 {
 		return false
 	}
 	seen := map[string]bool{}
@@ -105,6 +107,7 @@ func Stage(folder string) (string, []string, error) {
 	}
 	return batch, keys, nil
 }
+
 func copyImage(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
@@ -129,7 +132,7 @@ func copyImage(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	if cfg.Width > 16384 || cfg.Height > 16384 || int64(cfg.Width)*int64(cfg.Height) > 40000000 {
+	if cfg.Width > 16384 || cfg.Height > 16384 || int64(cfg.Width)*int64(cfg.Height) > 40_000_000 {
 		return errors.New("image too large")
 	}
 	if _, err = out.Seek(0, 0); err != nil {

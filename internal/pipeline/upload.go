@@ -3,12 +3,13 @@ package pipeline
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/ghanapayeng/PymGrid/internal/jobs"
 	"image"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+
+	"github.com/ghanapayeng/PymGrid/internal/jobs"
 )
 
 // Stage only image bytes. Clients never supply filesystem paths.

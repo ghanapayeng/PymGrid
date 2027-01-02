@@ -5,10 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ghanapayeng/PymGrid/internal/rpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/ghanapayeng/PymGrid/internal/rpc"
 )
 
 type fakeClient struct {
@@ -23,6 +24,7 @@ func (f *fakeClient) Register(context.Context, *rpc.RegisterRequest, ...grpc.Cal
 	}
 	return &rpc.Registration{WorkerId: "stable"}, nil
 }
+
 func (f *fakeClient) Heartbeat(context.Context, *rpc.Registration, ...grpc.CallOption) (*rpc.Ack, error) {
 	f.beats++
 	if f.beats == 1 {
@@ -31,6 +33,7 @@ func (f *fakeClient) Heartbeat(context.Context, *rpc.Registration, ...grpc.CallO
 	f.cancel()
 	return &rpc.Ack{}, nil
 }
+
 func TestReconnect(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()

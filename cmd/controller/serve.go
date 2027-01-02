@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"github.com/ghanapayeng/PymGrid/internal/jobs"
-	"github.com/ghanapayeng/PymGrid/internal/pipeline"
 	"log"
 	"net"
 	"net/http"
@@ -15,6 +13,8 @@ import (
 
 	"github.com/ghanapayeng/PymGrid/internal/api"
 	"github.com/ghanapayeng/PymGrid/internal/database"
+	"github.com/ghanapayeng/PymGrid/internal/jobs"
+	"github.com/ghanapayeng/PymGrid/internal/pipeline"
 	"github.com/ghanapayeng/PymGrid/internal/registry"
 	"github.com/ghanapayeng/PymGrid/internal/rpc"
 )

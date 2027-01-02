@@ -33,6 +33,7 @@ func checkKeys(expected map[string]bool, keys []string) error {
 	}
 	return nil
 }
+
 func objectKeys(ctx context.Context, id string) ([]string, error) {
 	var keys []string
 	params := url.Values{"list-type": {"2"}, "prefix": {id}}
@@ -55,6 +56,7 @@ func objectKeys(ctx context.Context, id string) ([]string, error) {
 		params.Set("continuation-token", page.Next)
 	}
 }
+
 func auditObject(ctx context.Context, key, task string, width, height int) error {
 	f, err := os.CreateTemp("", "pymgrid-audit-*")
 	if err != nil {
@@ -78,6 +80,7 @@ func auditObject(ctx context.Context, key, task string, width, height int) error
 	}
 	return nil
 }
+
 func audit(ctx context.Context, db *sql.DB, id string) (int, error) {
 	rows, err := db.QueryContext(ctx, `SELECT t.id,t.output_key,j.target_width,j.target_height FROM tasks t JOIN jobs j ON j.id=t.job_id WHERE j.id=$1 AND j.status='succeeded'`, id)
 	if err != nil {

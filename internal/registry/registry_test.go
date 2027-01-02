@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/ghanapayeng/PymGrid/internal/capacity"
 	"os"
 	"testing"
 	"time"
 
+	"github.com/ghanapayeng/PymGrid/internal/capacity"
 	"github.com/ghanapayeng/PymGrid/internal/database"
 )
 

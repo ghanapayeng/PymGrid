@@ -15,6 +15,24 @@ The report will show elapsed time, task assignments and retries.
 
 ![PymGrid architecture](mermaid-diagram.png)
 
+## Hosted downloads and API
+
+[Download page](https://pymgrid-api.onrender.com/) · [API configuration](https://pymgrid-api.onrender.com/health)
+
+Render serves the website and cloud intake API separately from the local controller.
+The health endpoint reports which settings are present. It does not test provider access.
+Desktop cluster mode still requires the local controller and its token.
+Cloud intake has no processing worker yet.
+
+Configure these variables in the hosting dashboard. Keep secrets out of Git and desktop builds.
+
+| Service | Environment variables |
+| --- | --- |
+| Supabase Auth | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` |
+| Neon PostgreSQL | `DATABASE_URL` |
+| Upstash Redis | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` |
+| Cloudflare R2 | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` |
+
 ## Implementation through Day 20
 
 | Day | Scope |

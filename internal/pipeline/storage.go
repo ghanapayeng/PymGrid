@@ -5,13 +5,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"github.com/ghanapayeng/PymGrid/internal/jobs"
 	"image/png"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/ghanapayeng/PymGrid/internal/jobs"
 )
 
 func source(a Assignment) (*os.File, error) {
@@ -20,6 +21,7 @@ func source(a Assignment) (*os.File, error) {
 	}
 	return os.Open(filepath.Join(jobs.Root, a.Input))
 }
+
 func verify(a Assignment, r io.Reader, out *os.File) error {
 	f, err := source(a)
 	if err != nil {
@@ -64,12 +66,14 @@ func s3(ctx context.Context, output io.Writer, args ...string) error {
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
 }
+
 func EnsureBucket(ctx context.Context) error {
 	if err := s3(ctx, io.Discard, "-I", bucket); err == nil {
 		return nil
 	}
 	return s3(ctx, io.Discard, "-X", "PUT", "-H", fmt.Sprintf("x-amz-content-sha256: %x", sha256.Sum256(nil)), bucket)
 }
+
 func store(ctx context.Context, a Assignment, file *os.File) error {
 	if _, err := file.Seek(0, 0); err != nil {
 		return err

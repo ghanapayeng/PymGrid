@@ -4,8 +4,9 @@ package registry
 import (
 	"context"
 	"database/sql"
-	"github.com/ghanapayeng/PymGrid/internal/capacity"
 	"time"
+
+	"github.com/ghanapayeng/PymGrid/internal/capacity"
 )
 
 const (

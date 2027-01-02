@@ -3,11 +3,12 @@ package api
 import (
 	"context"
 	"errors"
-	"github.com/ghanapayeng/PymGrid/internal/jobs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/ghanapayeng/PymGrid/internal/jobs"
 )
 
 type fake struct {
@@ -15,7 +16,8 @@ type fake struct {
 	calls int
 }
 
-func (f *fake) Ready(context.Context) error            { f.calls++; return f.err }
+func (f *fake) Ready(context.Context) error { f.calls++; return f.err }
+
 func (f *fake) Counts(context.Context) (Counts, error) { f.calls++; return Counts{Workers: 3}, f.err }
 
 func TestAPI(t *testing.T) {

@@ -6,18 +6,22 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/ghanapayeng/PymGrid/internal/jobs"
 	"io"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ghanapayeng/PymGrid/internal/jobs"
 )
 
 const base = "http://127.0.0.1:8080/api/v1/"
 
-var client = http.Client{Timeout: 35 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var client = http.Client{
+	Timeout:       35 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
 
 func call(token, path string, body io.Reader, v any) error {
 	method := "GET"
@@ -112,6 +116,7 @@ func run(in io.Reader, out io.Writer, args []string) error {
 	}
 	return nil
 }
+
 func main() {
 	if err := run(os.Stdin, os.Stdout, os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)

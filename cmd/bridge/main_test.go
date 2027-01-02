@@ -13,6 +13,7 @@ import (
 type fake func(*http.Request) (*http.Response, error)
 
 func (f fake) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func TestBridge(t *testing.T) {
 	old := client.Transport
 	defer func() { client.Transport = old }()

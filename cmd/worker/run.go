@@ -3,21 +3,22 @@ package main
 import (
 	"context"
 	"errors"
-	"github.com/ghanapayeng/PymGrid/internal/capacity"
-	"github.com/ghanapayeng/PymGrid/internal/pipeline"
 	"log"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	"github.com/ghanapayeng/PymGrid/internal/registry"
-	"github.com/ghanapayeng/PymGrid/internal/rpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"github.com/ghanapayeng/PymGrid/internal/capacity"
+	"github.com/ghanapayeng/PymGrid/internal/pipeline"
+	"github.com/ghanapayeng/PymGrid/internal/registry"
+	"github.com/ghanapayeng/PymGrid/internal/rpc"
 )
 
 func run(name string) error {

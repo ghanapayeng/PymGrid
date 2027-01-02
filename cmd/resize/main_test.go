@@ -8,6 +8,8 @@ import (
 	"image/jpeg"
 	"image/png"
 	"testing"
+
+	"github.com/ghanapayeng/PymGrid/internal/resize"
 )
 
 func TestResize(t *testing.T) {
@@ -21,7 +23,7 @@ func TestResize(t *testing.T) {
 			png.Encode(&in, src)
 		}
 		hash := sha256.Sum256(in.Bytes())
-		if err := resizeImage(&in, &out, 2, 2); err != nil {
+		if err := resize.Encode(&in, &out, 2, 2); err != nil {
 			t.Fatal(err)
 		}
 		if !bytes.Equal(out.Next(32), hash[:]) {

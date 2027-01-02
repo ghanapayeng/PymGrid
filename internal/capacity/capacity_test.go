@@ -22,6 +22,7 @@ func TestReport(t *testing.T) {
 		}
 	}
 }
+
 func TestLimits(t *testing.T) {
 	t.Setenv("PYMGRID_MAX_CORES", "2")
 	t.Setenv("PYMGRID_MAX_MEMORY_MIB", "256")

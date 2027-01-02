@@ -85,14 +85,17 @@ def stop(process):
 
 
 def session(client, args):
-    level = (choose([probe(args.host) for _ in range(5)]) if args.quality == "auto"
-             else LEVELS.index(args.quality))
+    if args.quality == "auto":
+        level = choose([probe(args.host) for _ in range(5)])
+    else:
+        level = LEVELS.index(args.quality)
+
     deadline = time.monotonic() + args.minutes * 60
     while time.monotonic() < deadline:
         print(f"Starting {args.app} · {LEVELS[level]} · Ctrl+C to disconnect", flush=True)
         process = subprocess.Popen(stream_args(client, args.host, args.app, level))
         samples = []
-        poor_windows = 0
+        slow_windows = 0
         try:
             while True:
                 remaining = deadline - time.monotonic()
@@ -107,10 +110,11 @@ def session(client, args):
                     continue
                 samples.append(probe(args.host))
                 if len(samples) == 5:
+                    # An unreachable probe alone is not evidence of a slow stream.
                     poor = any(ms is not None for ms in samples) and choose(samples) < level
-                    poor_windows = poor_windows + 1 if poor else 0
+                    slow_windows = slow_windows + 1 if poor else 0
                     samples.clear()
-                    if poor_windows >= 2 and time.monotonic() + 6 < deadline:
+                    if slow_windows >= 2 and time.monotonic() + 6 < deadline:
                         if process.poll() is not None:
                             return process.returncode
                         level -= 1

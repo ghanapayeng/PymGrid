@@ -3,13 +3,14 @@ package pipeline
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/ghanapayeng/PymGrid/internal/jobs"
 	"image"
 	"image/png"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/ghanapayeng/PymGrid/internal/jobs"
 )
 
 func TestStageUpload(t *testing.T) {

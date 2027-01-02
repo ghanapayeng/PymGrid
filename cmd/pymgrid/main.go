@@ -6,32 +6,43 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"github.com/ghanapayeng/PymGrid/internal/jobs"
-	"github.com/ghanapayeng/PymGrid/internal/pipeline"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/ghanapayeng/PymGrid/internal/command"
+	"github.com/ghanapayeng/PymGrid/internal/jobs"
+	"github.com/ghanapayeng/PymGrid/internal/pipeline"
 )
 
 func main() {
-	if len(os.Args) > 1 && (os.Args[1] == "status" || os.Args[1] == "verify") {
-		if err := progress(os.Args[2:], os.Args[1] == "verify"); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
+	args := os.Args[1:]
+	var err error
+	action := ""
+	if len(args) > 0 {
+		action = args[0]
 	}
-	if len(os.Args) > 1 && os.Args[1] == "submit" {
-		if err := submit(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
+	switch action {
+	case "status", "verify":
+		err = progress(args[1:], action == "verify")
+	case "submit":
+		err = submit(args[1:])
+	default:
+		os.Exit(command.Run("pymgrid", args, os.Stdout, os.Stderr))
 	}
-	os.Exit(command.Run("pymgrid", os.Args[1:], os.Stdout, os.Stderr))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func apiToken() (string, error) {
+	if token := os.Getenv("PYMGRID_API_TOKEN"); token != "" {
+		return token, nil
+	}
+	data, err := os.ReadFile(".env.api-token")
+	return strings.TrimSpace(string(data)), err
 }
 
 func submit(args []string) error {
@@ -41,16 +52,12 @@ func submit(args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 1 || *w < 1 || *h < 1 || *w > 16384 || *h > 16384 || int64(*w)*int64(*h) > 40000000 {
+	if flags.NArg() != 1 || *w < 1 || *h < 1 || *w > 16384 || *h > 16384 || int64(*w)*int64(*h) > 40_000_000 {
 		return fmt.Errorf("usage: pymgrid submit [--width 800 --height 600] FOLDER (dimensions 1–16384, at most 40 megapixels)")
 	}
-	token := os.Getenv("PYMGRID_API_TOKEN")
-	if token == "" {
-		b, err := os.ReadFile(".env.api-token")
-		if err != nil {
-			return err
-		}
-		token = strings.TrimSpace(string(b))
+	token, err := apiToken()
+	if err != nil {
+		return err
 	}
 	batch, keys, err := jobs.Stage(flags.Arg(0))
 	if err != nil {
@@ -68,7 +75,10 @@ func submit(args []string) error {
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
-	client := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{
+		Timeout:       10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	res, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("submission unconfirmed, retained %s: %w", batch, err)
@@ -97,13 +107,9 @@ func progress(args []string, verify bool) error {
 	if flags.NArg() != 1 || !pipeline.UUID.MatchString(flags.Arg(0)) {
 		return fmt.Errorf("usage: pymgrid status [--watch] JOB_UUID")
 	}
-	token := os.Getenv("PYMGRID_API_TOKEN")
-	if token == "" {
-		b, err := os.ReadFile(".env.api-token")
-		if err != nil {
-			return err
-		}
-		token = strings.TrimSpace(string(b))
+	token, err := apiToken()
+	if err != nil {
+		return err
 	}
 	if verify {
 		res, err := pipeline.Request(context.Background(), token, "job="+flags.Arg(0)+"&verify=1", nil)

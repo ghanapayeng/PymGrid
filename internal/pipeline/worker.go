@@ -23,9 +23,13 @@ func Request(ctx context.Context, token, query string, body io.Reader) (*http.Re
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	client := http.Client{Timeout: 35 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{
+		Timeout:       35 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	return client.Do(req)
 }
+
 func Work(ctx context.Context, token, wid string) {
 	for ctx.Err() == nil {
 		if err := poll(ctx, token, wid); err != nil && ctx.Err() == nil {
@@ -38,6 +42,7 @@ func Work(ctx context.Context, token, wid string) {
 		}
 	}
 }
+
 func poll(ctx context.Context, token, wid string) error {
 	q := "worker=" + wid
 	res, err := Request(ctx, token, q, nil)
@@ -86,6 +91,7 @@ func poll(ctx context.Context, token, wid string) error {
 	}
 	return nil
 }
+
 func execute(ctx context.Context, a Assignment, out io.Writer) error {
 	f, err := source(a)
 	if err != nil {
@@ -94,7 +100,12 @@ func execute(ctx context.Context, a Assignment, out io.Writer) error {
 	defer f.Close()
 	ctx, cancel := context.WithTimeout(ctx, 85*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "-i", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=32", "--memory=512m", "--memory-swap=512m", "--cpus=1", "pymgrid-resize:local", strconv.Itoa(a.Width), strconv.Itoa(a.Height))
+	cmd := exec.CommandContext(ctx, "docker",
+		"run", "--rm", "-i", "--pull=never", "--network=none", "--read-only",
+		"--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=32",
+		"--memory=512m", "--memory-swap=512m", "--cpus=1",
+		"pymgrid-resize:local", strconv.Itoa(a.Width), strconv.Itoa(a.Height),
+	)
 	cmd.Stdin = f
 	cmd.Stdout = out
 	cmd.Stderr = os.Stderr

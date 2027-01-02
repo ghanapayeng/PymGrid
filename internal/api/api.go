@@ -7,13 +7,14 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	"github.com/ghanapayeng/PymGrid/internal/jobs"
-	"github.com/ghanapayeng/PymGrid/internal/pipeline"
 	"io"
 	"log"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/ghanapayeng/PymGrid/internal/jobs"
+	"github.com/ghanapayeng/PymGrid/internal/pipeline"
 )
 
 //go:embed dashboard.html
@@ -74,49 +75,51 @@ func New(db Backend, token string, handlers ...http.Handler) (http.Handler, erro
 		switch route {
 		case "/health":
 			status(200, "ok")
+			return
 		case "/ready":
 			if db.Ready(ctx) != nil {
 				status(503, "not_ready")
 				return
 			}
 			status(200, "ready")
-		case "/api/v1/status", "/api/v1/jobs", pipeline.Path:
-			headers := r.Header.Values("Authorization")
-			if len(headers) != 1 || subtle.ConstantTimeCompare([]byte(headers[0]), []byte("Bearer "+token)) != 1 {
-				w.Header().Set("WWW-Authenticate", `Bearer realm="pymgrid"`)
-				status(401, "unauthorized")
+			return
+		}
+
+		headers := r.Header.Values("Authorization")
+		if len(headers) != 1 || subtle.ConstantTimeCompare([]byte(headers[0]), []byte("Bearer "+token)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="pymgrid"`)
+			status(401, "unauthorized")
+			return
+		}
+		if route == pipeline.Path {
+			if len(handlers) == 0 {
+				status(404, "disabled")
 				return
 			}
-			if route == pipeline.Path {
-				if len(handlers) == 0 {
-					status(404, "disabled")
-					return
-				}
-				handlers[0].ServeHTTP(w, r)
+			handlers[0].ServeHTTP(w, r)
+			return
+		}
+		if route == "/api/v1/jobs" {
+			var job jobs.Request
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, jobs.MaxBody))
+			dec.DisallowUnknownFields()
+			if dec.Decode(&job) != nil || dec.Decode(new(any)) != io.EOF || !job.Valid() {
+				status(400, "invalid_job")
 				return
 			}
-			if route == "/api/v1/jobs" {
-				var job jobs.Request
-				dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, jobs.MaxBody))
-				dec.DisallowUnknownFields()
-				if dec.Decode(&job) != nil || dec.Decode(new(any)) != io.EOF || !job.Valid() {
-					status(400, "invalid_job")
-					return
-				}
-				result, err := db.Submit(ctx, job)
-				if err != nil {
-					status(503, "unavailable")
-					return
-				}
-				reply(201, result)
-				return
-			}
-			counts, err := db.Counts(ctx)
+			result, err := db.Submit(ctx, job)
 			if err != nil {
 				status(503, "unavailable")
 				return
 			}
-			reply(200, counts)
+			reply(201, result)
+			return
 		}
+		counts, err := db.Counts(ctx)
+		if err != nil {
+			status(503, "unavailable")
+			return
+		}
+		reply(200, counts)
 	}), nil
 }
