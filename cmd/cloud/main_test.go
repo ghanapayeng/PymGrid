@@ -82,3 +82,42 @@ func TestQueue(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivateStorage(t *testing.T) {
+	t.Setenv("SUPABASE_URL", "https://project.example/")
+	t.Setenv("SUPABASE_PUBLISHABLE_KEY", "publishable")
+	t.Setenv("SUPABASE_STORAGE_BUCKET", "pymgrid-inputs")
+	old := client
+	defer func() { client = old }()
+	const token = "Bearer user-session"
+	const path = "/storage/v1/object/"
+	const name = "pymgrid-inputs/alice/job"
+	png := []byte("\x89PNG\r\n\x1a\n")
+	for _, tc := range []struct {
+		method, url string
+		data        []byte
+		status      int
+	}{
+		{"POST", path + name, png, 200},
+		{"GET", path + "authenticated/" + name, nil, 200},
+		{"GET", path + "authenticated/" + name, nil, 403},
+	} {
+		client = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path != tc.url || r.Method != tc.method || r.Header.Get("Authorization") != token || r.Header.Get("apikey") != "publishable" {
+				t.Fatal("wrong storage request")
+			}
+			if tc.data != nil && r.Header.Get("Content-Type") != "image/png" {
+				t.Fatal("wrong MIME type")
+			}
+			return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader("body"))}, nil
+		})}
+		var out strings.Builder
+		err := object(context.Background(), token, "alice/job", tc.data, &out)
+		if tc.status == 200 && (err != nil || out.String() != "body") {
+			t.Fatal("missing object", err)
+		}
+		if tc.status == 403 && (err == nil || out.Len() != 0) {
+			t.Fatal("unauthorized read")
+		}
+	}
+}

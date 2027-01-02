@@ -31,7 +31,13 @@ Configure these variables in the hosting dashboard. Keep secrets out of Git and 
 | Supabase Auth | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` |
 | Neon PostgreSQL | `DATABASE_URL` |
 | Upstash Redis | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` |
-| Cloudflare R2 | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` |
+| Supabase Storage | `SUPABASE_STORAGE_BUCKET` (private bucket, see below) |
+| Cloudflare R2 (alternative if the Supabase bucket is unset) | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` |
+
+For Supabase Storage, create a private `pymgrid-inputs` bucket for JPEG and PNG
+files up to 8 MB. Limit INSERT and SELECT to authenticated non-anonymous
+users whose UUID is the first folder in the object path. The API forwards
+the caller's Supabase session. Never use a service role key here.
 
 ## Implementation through Day 20
 

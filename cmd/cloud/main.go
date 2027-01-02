@@ -46,7 +46,8 @@ func config() map[string]bool {
 		"auth":     has("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"),
 		"postgres": db != nil,
 		"queue":    has("UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"),
-		"objects":  has("R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"),
+		"objects": has("SUPABASE_STORAGE_BUCKET", "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY") ||
+			has("R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"),
 	}
 }
 
@@ -96,7 +97,43 @@ func enqueue(ctx context.Context, user, id string) error {
 	return nil
 }
 
-func object(ctx context.Context, key string, data []byte, out io.Writer) error {
+func object(ctx context.Context, auth, key string, data []byte, out io.Writer) error {
+	bucket := env("SUPABASE_STORAGE_BUCKET")
+	if bucket == "" {
+		return r2Object(ctx, key, data, out)
+	}
+	path := strings.TrimRight(env("SUPABASE_URL"), "/") + "/storage/v1/object/"
+	method := http.MethodPost
+	if data == nil {
+		method = http.MethodGet
+		path += "authenticated/"
+	}
+	req, err := http.NewRequestWithContext(ctx, method, path+bucket+"/"+key, bytes.NewReader(data))
+	if err != nil || req.URL.Scheme != "https" {
+		return fmt.Errorf("invalid storage URL")
+	}
+	// Use the caller's session so bucket policies also apply to API requests.
+	req.Header.Set("Authorization", auth)
+	req.Header.Set("apikey", env("SUPABASE_PUBLISHABLE_KEY"))
+	if data != nil {
+		req.Header.Set("Content-Type", http.DetectContentType(data))
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return fmt.Errorf("storage returned %d", res.StatusCode)
+	}
+	n, err := io.Copy(out, io.LimitReader(res.Body, (8<<20)+1))
+	if n > 8<<20 {
+		return fmt.Errorf("storage response exceeds 8 MiB")
+	}
+	return err
+}
+
+func r2Object(ctx context.Context, key string, data []byte, out io.Writer) error {
 	url := "https://" + env("R2_ACCOUNT_ID") + ".r2.cloudflarestorage.com/" + env("R2_BUCKET") + "/" + key
 	args := []string{"-q", "--fail", "--silent", "--max-time", "12", "--aws-sigv4", "aws:amz:auto:s3", "--config", "-"}
 	if data != nil {
@@ -192,7 +229,7 @@ func api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Publish only after the worker can fetch the input.
-		err = object(ctx, user+"/"+id, data, io.Discard)
+		err = object(ctx, r.Header.Get("Authorization"), user+"/"+id, data, io.Discard)
 		if err == nil {
 			err = enqueue(ctx, user, id)
 		}
@@ -212,7 +249,7 @@ func api(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/v1/inputs/")
 	if r.Method == "GET" && uuid.MatchString(id) {
 		var b bytes.Buffer
-		if object(ctx, user+"/"+id, nil, &b) != nil {
+		if object(ctx, r.Header.Get("Authorization"), user+"/"+id, nil, &b) != nil {
 			w.WriteHeader(404)
 			return
 		}
